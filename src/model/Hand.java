@@ -108,8 +108,32 @@ public class Hand {
         return getBestValue() > 21;
     }
 
+    /*
+     * Blackjack "natural": só as 2 cartas iniciais de uma mão que NÃO veio de split.
+     * Um Ás + 10 depois de split é apenas 21 e paga 1:1.
+     */
     public boolean isBlackjack() {
-        return cards.size() == 2 && getBestValue() == 21;
+        return !splitHand && cards.size() == 2 && getBestValue() == 21;
+    }
+
+    /*
+     * Total com os ases todos a valer 1.
+     */
+    public int getHardTotal() {
+        int total = 0;
+        for (Card card : cards) {
+            total += card.getRank();
+        }
+        return total;
+    }
+
+    public boolean containsAce() {
+        for (Card card : cards) {
+            if (card.isAce()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /*

@@ -12,6 +12,14 @@ public class AppState {
     private boolean surrenderAllowed;
     private boolean doubleAfterSplitAllowed;
 
+    private String holeCardRule = "PEEK";
+    private double blackjackPayout = 1.5;
+    private String doubleRule = "ANY_TWO";
+    private int maxSplitHands = 4;
+    private boolean resplitAcesAllowed = false;
+    private boolean hitSplitAcesAllowed = false;
+    private boolean surrenderVsAceAllowed = true;
+
     private String currentPlayerHandInput;
     private String currentDealerCardInput;
 
@@ -258,5 +266,61 @@ public class AppState {
 
     public void setSplitRounds(int splitRounds) {
         this.splitRounds = splitRounds;
+    }
+
+    public String getHoleCardRule() {
+        return holeCardRule;
+    }
+
+    public void setHoleCardRule(String holeCardRule) {
+        this.holeCardRule = holeCardRule;
+    }
+
+    public double getBlackjackPayout() {
+        return blackjackPayout;
+    }
+
+    public void setBlackjackPayout(double blackjackPayout) {
+        this.blackjackPayout = blackjackPayout;
+    }
+
+    public String getDoubleRule() {
+        return doubleRule;
+    }
+
+    public void setDoubleRule(String doubleRule) {
+        this.doubleRule = doubleRule;
+    }
+
+    public int getMaxSplitHands() {
+        return maxSplitHands;
+    }
+
+    public void setMaxSplitHands(int maxSplitHands) {
+        this.maxSplitHands = maxSplitHands;
+    }
+
+    public boolean isResplitAcesAllowed() {
+        return resplitAcesAllowed;
+    }
+
+    public void setResplitAcesAllowed(boolean resplitAcesAllowed) {
+        this.resplitAcesAllowed = resplitAcesAllowed;
+    }
+
+    public boolean isHitSplitAcesAllowed() {
+        return hitSplitAcesAllowed;
+    }
+
+    public void setHitSplitAcesAllowed(boolean hitSplitAcesAllowed) {
+        this.hitSplitAcesAllowed = hitSplitAcesAllowed;
+    }
+
+    public boolean isSurrenderVsAceAllowed() {
+        return surrenderVsAceAllowed;
+    }
+
+    public void setSurrenderVsAceAllowed(boolean surrenderVsAceAllowed) {
+        this.surrenderVsAceAllowed = surrenderVsAceAllowed;
     }
 }
