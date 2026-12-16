@@ -11,6 +11,7 @@ import model.Card;
 import model.DoubleRule;
 import model.Hand;
 import model.HandAnalysisResult;
+import model.HandLogEntry;
 import model.HoleCardRule;
 import model.RoundOutlook;
 import model.Rules;
@@ -21,6 +22,7 @@ import model.ShoeValidationResult;
 import model.WagerResultType;
 import persistence.AppState;
 import persistence.AppStateRepository;
+import persistence.BankArchiveRepository;
 import persistence.CasinoProfileRepository;
 import strategy.BankrollManager;
 import strategy.BasicStrategyEngine;
@@ -40,6 +42,9 @@ import java.awt.*;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.IOException;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -95,6 +100,7 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
 
     private final AppStateRepository appStateRepository;
     private final CasinoProfileRepository profileRepository;
+    private final BankArchiveRepository bankArchiveRepository = new BankArchiveRepository();
 
     // Perfil de casino em uso ("" = nenhum)
     private String activeProfileId = "";
@@ -103,6 +109,9 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
     private SessionStats sessionStats;
     private BetDecision lastBetDecision;
     private BetComparison betComparison = new BetComparison();
+
+    // Jogadas registadas na banca atual
+    private final List<HandLogEntry> handLog = new ArrayList<>();
 
     /*
      * Indicação (apostar ou esperar) que conta para a mão em curso.
@@ -276,6 +285,12 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
                 return;
             }
         }
+        // Só depois de as regras estarem validadas; cancelar deixa a mesa como estava
+        if (setup.newSession() && hasRegisteredHands() && !askWhatToDoWithCurrentBank()) {
+            copyRules(previous, rules);
+            return;
+        }
+
         activeProfileId = setup.profile() == null ? "" : setup.profile().id();
         calculationMode = setup.calculationMode();
 
@@ -828,23 +843,16 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
     }
 
     /*
-     * "Nova sessão": repõe a banca inicial e limpa as estatísticas.
-     * As regras, a configuração da banca e o sapato atual mantêm-se.
+     * "Nova banca": pergunta o que fazer à atual (guardar no histórico ou
+     * apagar) e com quanto começa a nova. As regras e o sapato mantêm-se.
      */
-    public void startNewSession() {
-        int confirm = JOptionPane.showConfirmDialog(
-                this,
-                "Isto repõe a banca em " + String.format(Locale.US, "%.2f €", betSizingConfig.getInitialBankroll())
-                        + " e apaga o lucro e as estatísticas da sessão.\nQueres continuar?",
-                "Nova sessão",
-                JOptionPane.YES_NO_OPTION,
-                JOptionPane.WARNING_MESSAGE
-        );
-
-        if (confirm != JOptionPane.YES_OPTION) {
+    public void startNewBank() {
+        Double amount = askNewBankAmount();
+        if (amount == null || (hasRegisteredHands() && !askWhatToDoWithCurrentBank())) {
             return;
         }
 
+        betSizingConfig.setInitialBankroll(amount);
         resetSession();
 
         recalculateBetRecommendation();
@@ -852,16 +860,94 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
         savePersistedState();
     }
 
+    public void openBankHistory() {
+        new BankHistoryDialog(this, bankArchiveRepository, currentState()).setVisible(true);
+    }
+
+    private boolean hasRegisteredHands() {
+        return betComparison.getWithSignal().getRounds() > 0
+                || betComparison.getWithoutSignal().getRounds() > 0
+                || sessionStats.getRoundsResolved() > 0;
+    }
+
+    private Double askNewBankAmount() {
+        String value = String.format(Locale.US, "%.2f", betSizingConfig.getInitialBankroll());
+        String message = "Com quanto começa a banca nova (€)?";
+        while (true) {
+            Object answer = JOptionPane.showInputDialog(this, message, "Nova banca",
+                    JOptionPane.PLAIN_MESSAGE, null, null, value);
+            if (answer == null) {
+                return null;
+            }
+            value = answer.toString();
+            Double amount = parseAmountOrNull(value);
+            if (amount != null && amount > 0) {
+                return amount;
+            }
+            message = "Escreve um valor maior que zero.\nCom quanto começa a banca nova (€)?";
+        }
+    }
+
+    /*
+     * Devolve true se a banca atual já pode ser substituída (foi guardada, ou o
+     * utilizador escolheu apagá-la) e false se cancelou ou não deu para guardar.
+     */
+    private boolean askWhatToDoWithCurrentBank() {
+        JTextField nameField = Theme.textField(
+                "Banca até " + LocalDate.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy")), 24);
+        Object[] options = {"Guardar no histórico", "Apagar sem guardar", "Cancelar"};
+        String question = String.format(Locale.US,
+                "A banca atual tem %.2f € (lucro %+.2f €). Nome para a guardar:",
+                sessionStats.getCurrentBankroll(), sessionStats.getProfit());
+        String problem = null;
+
+        while (true) {
+            Object[] message = problem == null
+                    ? new Object[]{question, nameField}
+                    : new Object[]{problem, question, nameField};
+            int answer = JOptionPane.showOptionDialog(this, message, "Nova banca",
+                    JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options, options[0]);
+
+            if (answer == 1) {
+                int sure = JOptionPane.showConfirmDialog(this,
+                        "Apagar as jogadas, o lucro e as estatísticas da banca atual? Não dá para desfazer.",
+                        "Nova banca", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+                if (sure == JOptionPane.YES_OPTION) {
+                    return true;
+                }
+                continue;
+            }
+            if (answer != 0) {
+                return false;
+            }
+
+            String name = nameField.getText().trim();
+            if (name.isEmpty()) {
+                problem = "O nome não pode ficar vazio.";
+            } else if (bankArchiveRepository.isNameTaken(name, null)) {
+                problem = "Já existe uma banca com esse nome.";
+            } else {
+                try {
+                    bankArchiveRepository.archive(name, currentState());
+                    return true;
+                } catch (IOException ex) {
+                    problem = "Não foi possível guardar: " + ex.getMessage();
+                }
+            }
+        }
+    }
     private void resetSession() {
         sessionStats.reset(betSizingConfig.getInitialBankroll());
         betSizingConfig.setCurrentBankroll(betSizingConfig.getInitialBankroll());
         betComparison.reset();
+        handLog.clear();
         clearHandIndication();
     }
 
     public void registerSingleSettlement(WagerResultType type, boolean betPlaced, String stakeText) {
         registerRound(
                 bet -> settlementFactory.single(bet, type, rules.getBlackjackPayout()),
+                resultLabel(type),
                 betPlaced, stakeText);
     }
 
@@ -871,6 +957,7 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
                                         String stakeText) {
         registerRound(
                 bet -> settlementFactory.split(bet, first, second),
+                "Split: " + resultLabel(first) + " / " + resultLabel(second),
                 betPlaced, stakeText);
     }
 
@@ -884,6 +971,7 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
      *   dava para essa mão.
      */
     private void registerRound(DoubleFunction<SessionSettlement> settlementForBet,
+                               String result,
                                boolean betPlaced,
                                String stakeText) {
         if (appliedGeneration < 0) {
@@ -906,15 +994,40 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
                 : betSizingConfig.getMinBet();
 
         SessionSettlement real = stake == null ? null : settlementForBet.apply(stake);
-        betComparison.register(indication.shouldPlay(), settlementForBet.apply(referenceBet), real);
+        SessionSettlement reference = settlementForBet.apply(referenceBet);
+        betComparison.register(indication.shouldPlay(), reference, real);
         if (real != null) {
             sessionStats.registerSettlement(indication.getPlayerEdgePercent(), stake, real);
         }
+
+        CasinoProfile profile = activeProfileOrNull();
+        handLog.add(new HandLogEntry(
+                LocalDateTime.now().withNano(0),
+                indication.shouldPlay(),
+                referenceBet,
+                stake,
+                result,
+                real == null ? 0.0 : real.getNetProfit(),
+                reference.getNetProfit(),
+                sessionStats.getCurrentBankroll(),
+                profile == null ? "" : profile.name()));
 
         clearHandIndication();
         recalculateBetRecommendation();
         refreshBankrollPanel();
         savePersistedState();
+    }
+
+    private static String resultLabel(WagerResultType type) {
+        return switch (type) {
+            case WIN -> "Ganhei";
+            case LOSS -> "Perdi";
+            case PUSH -> "Push";
+            case BLACKJACK -> "Blackjack";
+            case DOUBLE_WIN -> "Dobrei e ganhei";
+            case DOUBLE_LOSS -> "Dobrei e perdi";
+            case DOUBLE_PUSH -> "Dobrei, push";
+        };
     }
 
     private void showWarning(String message) {
@@ -999,55 +1112,60 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
      */
     private void savePersistedState() {
         try {
-            AppState state = new AppState();
-            state.setCalculationMode(calculationMode.name());
-            state.setRunningCount(hiLoCounter.getRunningCount());
-            state.setManualDecksRemaining(manualDecksRemaining);
-
-            state.setTotalDecks(rules.getNumberOfDecks());
-            state.setDealerHitsSoft17(rules.isDealerHitsSoft17());
-            state.setSurrenderAllowed(rules.isSurrenderAllowed());
-            state.setDoubleAfterSplitAllowed(rules.isDoubleAfterSplitAllowed());
-            state.setHoleCardRule(rules.getHoleCardRule().name());
-            state.setBlackjackPayout(rules.getBlackjackPayout());
-            state.setDoubleRule(rules.getDoubleRule().name());
-            state.setMaxSplitHands(rules.getMaxSplitHands());
-            state.setResplitAcesAllowed(rules.isResplitAcesAllowed());
-            state.setHitSplitAcesAllowed(rules.isHitSplitAcesAllowed());
-            state.setSurrenderVsAceAllowed(rules.isSurrenderVsAceAllowed());
-
-            state.setCurrentPlayerHandInput(currentPlayerHandInput);
-            state.setCurrentDealerCardInput(currentDealerCardInput);
-            state.setKnownCards(cardsToText(accumulatedKnownCards));
-            state.setCashOutEnabled(cashOutEnabled);
-
-            state.setConfigInitialBankroll(betSizingConfig.getInitialBankroll());
-            state.setConfigCurrentBankroll(betSizingConfig.getCurrentBankroll());
-            state.setConfigMinBet(betSizingConfig.getMinBet());
-            state.setConfigMaxBet(betSizingConfig.getMaxBet());
-            state.setConfigChipStep(betSizingConfig.getChipStep());
-            state.setConfigMinEdgeToPlay(betSizingConfig.getMinEdgeToPlay());
-            state.setConfigMaxBetPercentOfBankroll(betSizingConfig.getMaxBetPercentOfBankroll());
-
-            state.setStatsInitialBankroll(sessionStats.getInitialBankroll());
-            state.setStatsCurrentBankroll(sessionStats.getCurrentBankroll());
-            state.setRoundsResolved(sessionStats.getRoundsResolved());
-            state.setHandsResolved(sessionStats.getHandsResolved());
-            state.setWins(sessionStats.getWins());
-            state.setLosses(sessionStats.getLosses());
-            state.setPushes(sessionStats.getPushes());
-            state.setBlackjacks(sessionStats.getBlackjacks());
-            state.setDoubleWins(sessionStats.getDoubleWins());
-            state.setDoubleLosses(sessionStats.getDoubleLosses());
-            state.setDoublePushes(sessionStats.getDoublePushes());
-            state.setSplitRounds(sessionStats.getSplitRounds());
-            state.setBetComparison(betComparison);
-            state.setActiveProfileId(activeProfileId);
-
-            appStateRepository.save(state);
+            appStateRepository.save(currentState());
         } catch (Exception ignored) {
             // Falha ao gravar não deve bloquear a app — apenas não persiste desta vez
         }
+    }
+
+    private AppState currentState() {
+        AppState state = new AppState();
+        state.setCalculationMode(calculationMode.name());
+        state.setRunningCount(hiLoCounter.getRunningCount());
+        state.setManualDecksRemaining(manualDecksRemaining);
+
+        state.setTotalDecks(rules.getNumberOfDecks());
+        state.setDealerHitsSoft17(rules.isDealerHitsSoft17());
+        state.setSurrenderAllowed(rules.isSurrenderAllowed());
+        state.setDoubleAfterSplitAllowed(rules.isDoubleAfterSplitAllowed());
+        state.setHoleCardRule(rules.getHoleCardRule().name());
+        state.setBlackjackPayout(rules.getBlackjackPayout());
+        state.setDoubleRule(rules.getDoubleRule().name());
+        state.setMaxSplitHands(rules.getMaxSplitHands());
+        state.setResplitAcesAllowed(rules.isResplitAcesAllowed());
+        state.setHitSplitAcesAllowed(rules.isHitSplitAcesAllowed());
+        state.setSurrenderVsAceAllowed(rules.isSurrenderVsAceAllowed());
+
+        state.setCurrentPlayerHandInput(currentPlayerHandInput);
+        state.setCurrentDealerCardInput(currentDealerCardInput);
+        state.setKnownCards(cardsToText(accumulatedKnownCards));
+        state.setCashOutEnabled(cashOutEnabled);
+
+        state.setConfigInitialBankroll(betSizingConfig.getInitialBankroll());
+        state.setConfigCurrentBankroll(betSizingConfig.getCurrentBankroll());
+        state.setConfigMinBet(betSizingConfig.getMinBet());
+        state.setConfigMaxBet(betSizingConfig.getMaxBet());
+        state.setConfigChipStep(betSizingConfig.getChipStep());
+        state.setConfigMinEdgeToPlay(betSizingConfig.getMinEdgeToPlay());
+        state.setConfigMaxBetPercentOfBankroll(betSizingConfig.getMaxBetPercentOfBankroll());
+
+        state.setStatsInitialBankroll(sessionStats.getInitialBankroll());
+        state.setStatsCurrentBankroll(sessionStats.getCurrentBankroll());
+        state.setRoundsResolved(sessionStats.getRoundsResolved());
+        state.setHandsResolved(sessionStats.getHandsResolved());
+        state.setWins(sessionStats.getWins());
+        state.setLosses(sessionStats.getLosses());
+        state.setPushes(sessionStats.getPushes());
+        state.setBlackjacks(sessionStats.getBlackjacks());
+        state.setDoubleWins(sessionStats.getDoubleWins());
+        state.setDoubleLosses(sessionStats.getDoubleLosses());
+        state.setDoublePushes(sessionStats.getDoublePushes());
+        state.setSplitRounds(sessionStats.getSplitRounds());
+        state.setBetComparison(betComparison);
+        state.setActiveProfileId(activeProfileId);
+        state.setHandLog(handLog);
+
+        return state;
     }
 
     private void loadPersistedState() {
@@ -1118,6 +1236,8 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
             );
 
             betComparison = state.getBetComparison();
+            handLog.clear();
+            handLog.addAll(state.getHandLog());
             activeProfileId = safeString(state.getActiveProfileId());
 
             restoreRunningCount(state.getRunningCount());
@@ -1131,6 +1251,7 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
             currentDealerCardInput = "";
             sessionStats.reset(betSizingConfig.getInitialBankroll());
             betComparison.reset();
+            handLog.clear();
             betSizingConfig.setCurrentBankroll(sessionStats.getCurrentBankroll());
         }
     }

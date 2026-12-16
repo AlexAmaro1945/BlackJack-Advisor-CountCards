@@ -158,7 +158,7 @@ public class RulesPanel extends JPanel {
         modeControl.setSelected(mode);
         newSessionSwitch.setSelected(false);
         bankrollHintLabel.setText("<html>Banca atual: " + plain(config.getCurrentBankroll())
-                + " €. Mudar a banca inicial mantém o lucro já feito, a não ser que comeces uma sessão nova.</html>");
+                + " €. Mudar a banca inicial mantém o lucro já feito, a não ser que comeces uma banca nova.</html>");
 
         errorLabel.setText(" ");
         cancelButton.setVisible(!firstScreen);
@@ -305,7 +305,7 @@ public class RulesPanel extends JPanel {
 
         JPanel south = Theme.transparent(new GridBagLayout());
         south.setBorder(new EmptyBorder(8, 0, 0, 0));
-        int r = addRow(south, 0, "Começar sessão nova", "Repõe a banca inicial e apaga lucro e estatísticas", newSessionSwitch);
+        int r = addRow(south, 0, "Começar banca nova", "Podes guardar a atual no histórico, com um nome", newSessionSwitch);
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.gridy = r;
         gbc.gridwidth = 2;

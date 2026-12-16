@@ -1,6 +1,10 @@
 package persistence;
 
 import model.BetComparison;
+import model.HandLogEntry;
+
+import java.util.ArrayList;
+import java.util.List;
 
 public class AppState {
 
@@ -52,6 +56,17 @@ public class AppState {
 
     // Perfil de casino em uso (id), ou vazio se não houver nenhum
     private String activeProfileId = "";
+
+    // Jogadas registadas na banca atual, da mais antiga para a mais recente
+    private List<HandLogEntry> handLog = new ArrayList<>();
+
+    public List<HandLogEntry> getHandLog() {
+        return handLog;
+    }
+
+    public void setHandLog(List<HandLogEntry> handLog) {
+        this.handLog = new ArrayList<>(handLog);
+    }
 
     public BetComparison getBetComparison() {
         return betComparison;

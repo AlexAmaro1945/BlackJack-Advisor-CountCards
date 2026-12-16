@@ -1,6 +1,7 @@
 package persistence;
 
 import model.BetComparison;
+import model.HandLogEntry;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -8,6 +9,7 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.List;
 import java.util.Properties;
 
 public class AppStateRepository {
@@ -29,6 +31,14 @@ public class AppStateRepository {
     }
 
     public void save(AppState state) {
+        try {
+            writeAtomically(toProperties(state), FILE, "Blackjack Advisor session state");
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
+    }
+
+    static Properties toProperties(AppState state) {
         Properties p = new Properties();
 
         put(p, "calculationMode", state.getCalculationMode());
@@ -78,24 +88,30 @@ public class AppStateRepository {
         putGroup(p, "withSignal.", state.getBetComparison().getWithSignal());
         putGroup(p, "withoutSignal.", state.getBetComparison().getWithoutSignal());
 
-        try {
-            Files.createDirectories(DIRECTORY);
-            // Escreve para um ficheiro temporário e só depois substitui:
-            // se a app morrer a meio da escrita, o ficheiro anterior fica intacto.
-            Path tmp = DIRECTORY.resolve("session.properties.tmp");
-            try (OutputStream out = Files.newOutputStream(tmp)) {
-                p.store(out, "Blackjack Advisor session state");
-            }
-            try {
-                Files.move(tmp, FILE, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (IOException atomicNotSupported) {
-                Files.move(tmp, FILE, StandardCopyOption.REPLACE_EXISTING);
-            }
-        } catch (IOException e) {
-            e.printStackTrace();
+        List<HandLogEntry> hands = state.getHandLog();
+        p.setProperty("hand.count", String.valueOf(hands.size()));
+        for (int i = 0; i < hands.size(); i++) {
+            p.setProperty("hand." + i, hands.get(i).toLine());
         }
+        return p;
     }
 
+    /*
+     * Escreve para um ficheiro temporário e só depois substitui:
+     * se a app morrer a meio da escrita, o ficheiro anterior fica intacto.
+     */
+    static void writeAtomically(Properties p, Path file, String comment) throws IOException {
+        Files.createDirectories(file.getParent());
+        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
+        try (OutputStream out = Files.newOutputStream(tmp)) {
+            p.store(out, comment);
+        }
+        try {
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException atomicNotSupported) {
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
     public AppState load() {
         Path source = Files.exists(FILE) ? FILE : (Files.exists(LEGACY_FILE) ? LEGACY_FILE : null);
         if (source == null) {
@@ -109,7 +125,10 @@ public class AppStateRepository {
             e.printStackTrace();
             return null;
         }
+        return fromProperties(p);
+    }
 
+    static AppState fromProperties(Properties p) {
         AppState state = new AppState();
 
         state.setCalculationMode(p.getProperty("calculationMode", ""));
@@ -170,10 +189,19 @@ public class AppStateRepository {
                     profit, profit);
         }
 
+        int handCount = readInt(p, "hand.count", 0);
+        for (int i = 0; i < handCount; i++) {
+            try {
+                state.getHandLog().add(HandLogEntry.fromLine(p.getProperty("hand." + i, "")));
+            } catch (RuntimeException invalidLine) {
+                // Uma linha estragada não impede de ler as outras
+            }
+        }
+
         return state;
     }
 
-    private void putGroup(Properties p, String prefix, BetComparison.Group group) {
+    private static void putGroup(Properties p, String prefix, BetComparison.Group group) {
         p.setProperty(prefix + "rounds", String.valueOf(group.getRounds()));
         p.setProperty(prefix + "betRounds", String.valueOf(group.getBetRounds()));
         p.setProperty(prefix + "wins", String.valueOf(group.getWins()));
@@ -183,7 +211,7 @@ public class AppStateRepository {
         p.setProperty(prefix + "realProfit", String.valueOf(group.getRealProfit()));
     }
 
-    private void readGroup(Properties p, String prefix, BetComparison.Group group) {
+    private static void readGroup(Properties p, String prefix, BetComparison.Group group) {
         group.restore(
                 readInt(p, prefix + "rounds", 0),
                 readInt(p, prefix + "betRounds", 0),
@@ -194,11 +222,11 @@ public class AppStateRepository {
                 readDouble(p, prefix + "realProfit", 0.0));
     }
 
-    private void put(Properties p, String key, String value) {
+    private static void put(Properties p, String key, String value) {
         p.setProperty(key, value == null ? "" : value);
     }
 
-    private int readInt(Properties p, String key, int defaultValue) {
+    private static int readInt(Properties p, String key, int defaultValue) {
         try {
             return Integer.parseInt(p.getProperty(key, String.valueOf(defaultValue)));
         } catch (Exception e) {
@@ -206,7 +234,7 @@ public class AppStateRepository {
         }
     }
 
-    private double readDouble(Properties p, String key, double defaultValue) {
+    private static double readDouble(Properties p, String key, double defaultValue) {
         try {
             return Double.parseDouble(p.getProperty(key, String.valueOf(defaultValue)));
         } catch (Exception e) {
@@ -214,7 +242,7 @@ public class AppStateRepository {
         }
     }
 
-    private boolean readBoolean(Properties p, String key, boolean defaultValue) {
+    private static boolean readBoolean(Properties p, String key, boolean defaultValue) {
         try {
             return Boolean.parseBoolean(p.getProperty(key, String.valueOf(defaultValue)));
         } catch (Exception e) {

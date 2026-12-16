@@ -514,7 +514,7 @@ public class CountPanel extends JPanel {
         currentBankrollLabel = Theme.label("-", Theme.NUMBER, Theme.TEXT);
         sessionProfitLabel = Theme.label("-", Theme.NUMBER_SMALL, Theme.TEXT);
         top.add(stat("Banca atual", currentBankrollLabel));
-        top.add(stat("Lucro da sessão", sessionProfitLabel));
+        top.add(stat("Lucro da banca", sessionProfitLabel));
         content.add(top, gbc);
 
         RoundedPanel betBox = new RoundedPanel(Theme.SURFACE_ALT, Theme.BORDER, 14);
@@ -662,11 +662,16 @@ public class CountPanel extends JPanel {
         center.add(grid, BorderLayout.CENTER);
         card.add(center, BorderLayout.CENTER);
 
-        FlatButton newSession = new FlatButton("Nova sessão (repor banca e estatísticas)", FlatButton.Style.GHOST);
-        newSession.addActionListener(e -> mainFrame.startNewSession());
-        JPanel south = Theme.transparent(new BorderLayout());
+        FlatButton newSession = new FlatButton("Nova banca…", FlatButton.Style.GHOST);
+        newSession.setToolTipText("Guarda a banca atual no histórico, com um nome, e começa outra");
+        newSession.addActionListener(e -> mainFrame.startNewBank());
+        FlatButton history = new FlatButton("Histórico", FlatButton.Style.GHOST);
+        history.setToolTipText("Ver as bancas guardadas e as jogadas de cada uma");
+        history.addActionListener(e -> mainFrame.openBankHistory());
+        JPanel south = Theme.transparent(new GridLayout(1, 2, 8, 0));
         south.setBorder(new EmptyBorder(12, 0, 0, 0));
-        south.add(newSession, BorderLayout.CENTER);
+        south.add(newSession);
+        south.add(history);
         card.add(south, BorderLayout.SOUTH);
         return card;
     }

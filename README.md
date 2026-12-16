@@ -15,12 +15,16 @@ Requer Java 17+.
 
 ## Como funciona
 
-1. **Ecrã inicial** (sempre o primeiro ao abrir): o perfil do casino, o método de jogo (contagem Hi-Lo ou cartas exatas) e as regras: baralhos, S17/H17, pagamento do blackjack, hole card (peek / ENHC / OBO), double, split, DAS, surrender, re-split e hit em ases, cash out, e a configuração da banca (banca inicial, apostas mín./máx., ficha, vantagem mínima, % máxima da banca). Há regras de partida (casino português, Las Vegas, europeu sem hole card) e a opção de começar uma sessão nova.
+1. **Ecrã inicial** (sempre o primeiro ao abrir): o perfil do casino, o método de jogo (contagem Hi-Lo ou cartas exatas) e as regras: baralhos, S17/H17, pagamento do blackjack, hole card (peek / ENHC / OBO), double, split, DAS, surrender, re-split e hit em ases, cash out, e a configuração da banca (banca inicial, apostas mín./máx., ficha, vantagem mínima, % máxima da banca). Há regras de partida (casino português, Las Vegas, europeu sem hole card) e a opção de começar uma banca nova.
 2. **Mesa**: contagem (Hi-Lo ou cartas exatas), mão atual e jogada recomendada com o EV de cada ação, banca, próxima aposta, registo de resultados e estatísticas. O botão **Rules** no cabeçalho volta ao ecrã inicial.
 
 ### Perfis de casino
 
 Em **O meu casino** crias perfis com o nome que quiseres. Cada perfil guarda as regras, os limites de aposta, a ficha e o cash out desse casino. Se mudares alguma coisa com um perfil escolhido, fica guardada nele ao entrar na mesa (ou em "Guardar alterações"). A banca e o método de jogo não fazem parte do perfil. Os perfis ficam em `~/.blackjack-advisor/profiles.properties`.
+
+### Histórico de bancas
+
+**Nova banca…** (na mesa) ou **Começar banca nova** (no ecrã inicial) começam outra banca do zero e deixam guardar a atual com um nome. Em **Histórico** vês cada banca guardada: lucro, estatísticas, comparação e a lista de jogadas (data, casino, indicação da app, aposta, resultado e banca). Cada uma fica num ficheiro em `~/.blackjack-advisor/bancas/`.
 
 ### Registar mãos com ou sem aposta
 
