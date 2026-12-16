@@ -21,6 +21,10 @@ public class BankArchiveRepository {
     private static final Path DIRECTORY = AppStateRepository.getFile().resolveSibling("bancas");
     private static final String EXTENSION = ".properties";
 
+    public static Path getDirectory() {
+        return DIRECTORY;
+    }
+
     /*
      * Da mais recente para a mais antiga.
      */

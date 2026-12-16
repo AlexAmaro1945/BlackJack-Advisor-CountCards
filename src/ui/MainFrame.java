@@ -866,6 +866,7 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
 
         betSizingConfig.setInitialBankroll(amount);
         resetSession();
+        rulesPanel.showBankroll(betSizingConfig);
 
         recalculateBetRecommendation();
         refreshBankrollPanel();
@@ -873,7 +874,12 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
     }
 
     public void openBankHistory() {
-        new BankHistoryDialog(this, bankArchiveRepository, currentState()).setVisible(true);
+        new BankHistoryDialog(this, bankArchiveRepository, currentState(), this::startNewBank).setVisible(true);
+    }
+
+    @Override
+    public void onHistoryRequested() {
+        openBankHistory();
     }
 
     private boolean hasRegisteredHands() {

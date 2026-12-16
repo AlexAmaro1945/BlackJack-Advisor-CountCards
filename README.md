@@ -22,9 +22,13 @@ Requer Java 17+.
 
 Em **O meu casino** crias perfis com o nome que quiseres. Cada perfil guarda as regras, os limites de aposta, a ficha e o cash out desse casino. Se mudares alguma coisa com um perfil escolhido, fica guardada nele ao entrar na mesa (ou em "Guardar alterações"). A banca e o método de jogo não fazem parte do perfil. Os perfis ficam em `~/.blackjack-advisor/profiles.properties`.
 
+### Vantagem mínima para jogar
+
+A app sugere um valor a partir da banca e da aposta mínima: com uma banca pequena, a aposta mínima pesa mais e é preciso mais vantagem (0,65 × aposta mínima / banca, e nunca menos de 0,5%). Podes escolher outro; se for mais baixo, a app avisa que não é o ideal e usa o teu.
+
 ### Histórico de bancas
 
-**Nova banca…** (na mesa) ou **Começar banca nova** (no ecrã inicial) começam outra banca do zero e deixam guardar a atual com um nome. Em **Histórico** vês cada banca guardada: as três bancas (jogar bem, jogar mal e total), estatísticas e a lista de jogadas (data, casino, indicação da app, aposta, resultado e banca). Cada uma fica num ficheiro em `~/.blackjack-advisor/bancas/`.
+**Nova banca…** (no topo da mesa), **Guardar esta e começar outra…** (no histórico) ou **Começar banca nova** (no ecrã inicial) começam outra banca do zero e deixam guardar a atual com um nome. Em **Histórico de bancas** (no topo da mesa e do ecrã inicial) vês cada banca guardada: as três bancas (jogar bem, jogar mal e total), estatísticas e a lista de jogadas (data, casino, indicação da app, aposta, resultado e banca). Cada uma fica num ficheiro em `~/.blackjack-advisor/bancas/`.
 
 ### Registar mãos com ou sem aposta
 

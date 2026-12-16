@@ -7,9 +7,12 @@ import model.DoubleRule;
 import model.HoleCardRule;
 import model.Rules;
 import persistence.CasinoProfileRepository;
+import strategy.BankrollManager;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import java.awt.*;
 import java.io.IOException;
 import java.util.List;
@@ -49,6 +52,8 @@ public class RulesPanel extends JPanel {
         void onRulesConfirmed(Setup setup);
 
         void onRulesCancelled();
+
+        void onHistoryRequested();
     }
 
     private final Listener listener;
@@ -69,6 +74,10 @@ public class RulesPanel extends JPanel {
             List.of(CalculationMode.TC_APPROX_SHOE, CalculationMode.EXACT_COMPOSITION),
             List.of("Contagem Hi-Lo", "Cartas exatas"));
     private final ToggleSwitch newSessionSwitch = new ToggleSwitch(false);
+    private final JLabel minEdgeAdviceLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_DIM);
+    private final FlatButton useSuggestedButton = new FlatButton("Usar sugerida", FlatButton.Style.NEUTRAL);
+    private double currentProfit = 0.0;   // lucro da banca em jogo
+    private double loadedMinEdge = 0.0;   // valor com que o ecrã abriu
     private final JLabel bankrollHintLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_DIM);
 
     private final SegmentedControl<Integer> decksControl = new SegmentedControl<>(
@@ -141,6 +150,33 @@ public class RulesPanel extends JPanel {
         saveProfileButton.addActionListener(e -> saveSelectedProfile());
         renameProfileButton.addActionListener(e -> renameSelectedProfile());
         deleteProfileButton.addActionListener(e -> deleteSelectedProfile());
+
+        DocumentListener adviceUpdater = new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                updateMinEdgeAdvice();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                updateMinEdgeAdvice();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                updateMinEdgeAdvice();
+            }
+        };
+        for (JTextField field : List.of(bankrollField, minBetField, minEdgeField)) {
+            field.getDocument().addDocumentListener(adviceUpdater);
+        }
+        newSessionSwitch.setOnChange(on -> updateMinEdgeAdvice());
+        useSuggestedButton.addActionListener(e -> {
+            Double suggested = suggestedMinEdge();
+            if (suggested != null) {
+                minEdgeField.setText(plain(suggested));
+            }
+        });
     }
 
     /*
@@ -152,13 +188,11 @@ public class RulesPanel extends JPanel {
         showTableSettings(rules, config.getMinBet(), config.getMaxBet(), config.getChipStep(), cashOutEnabled);
         refreshProfiles(activeProfile);
 
-        bankrollField.setText(plain(config.getInitialBankroll()));
+        showBankroll(config);
+        loadedMinEdge = config.getMinEdgeToPlay();
         minEdgeField.setText(plain(config.getMinEdgeToPlay()));
         capField.setText(plain(config.getMaxBetPercentOfBankroll() * 100.0));
         modeControl.setSelected(mode);
-        newSessionSwitch.setSelected(false);
-        bankrollHintLabel.setText("<html>Banca atual: " + plain(config.getCurrentBankroll())
-                + " €. Mudar a banca inicial mantém o lucro já feito, a não ser que comeces uma banca nova.</html>");
 
         errorLabel.setText(" ");
         cancelButton.setVisible(!firstScreen);
@@ -166,6 +200,87 @@ public class RulesPanel extends JPanel {
         subtitleLabel.setText(firstScreen
                 ? "Escolhe o casino, a banca e o método de jogo antes de começar. Fica tudo guardado para a próxima vez."
                 : "Altera o que precisares. As mudanças são aplicadas e guardadas quando voltares à mesa.");
+    }
+
+    /*
+     * Só a parte da banca, para não perder o resto do que está escrito no ecrã
+     * quando se começa uma banca nova a partir do histórico.
+     */
+    public void showBankroll(BetSizingConfig config) {
+        currentProfit = config.getCurrentBankroll() - config.getInitialBankroll();
+        newSessionSwitch.setSelected(false);
+        bankrollField.setText(plain(config.getInitialBankroll()));
+        bankrollHintLabel.setText("<html>Banca atual: " + plain(config.getCurrentBankroll())
+                + " €. Mudar a banca inicial mantém o lucro já feito, a não ser que comeces uma banca nova.</html>");
+        updateMinEdgeAdvice();
+    }
+
+    /*
+     * Vantagem mínima sugerida para a banca e a aposta mínima que estão no
+     * ecrã, ou null se algum dos valores não for válido.
+     */
+    private Double suggestedMinEdge() {
+        try {
+            double bankroll = parse(bankrollField, "Banca inicial");
+            if (!newSessionSwitch.isSelected()) {
+                bankroll += currentProfit;
+            }
+            return BankrollManager.suggestMinEdgePercent(bankroll, parse(minBetField, "Aposta mínima"));
+        } catch (IllegalArgumentException invalid) {
+            return null;
+        }
+    }
+
+    private void updateMinEdgeAdvice() {
+        Double suggested = suggestedMinEdge();
+        Double chosen;
+        try {
+            chosen = parseAllowNegative(minEdgeField, "Vantagem mínima");
+        } catch (IllegalArgumentException invalid) {
+            chosen = null;
+        }
+        if (suggested == null) {
+            minEdgeAdviceLabel.setText(" ");
+            useSuggestedButton.setVisible(false);
+            return;
+        }
+
+        String text = "Vantagem mínima sugerida: " + plain(suggested) + "%.";
+        Color color = Theme.TEXT_DIM;
+        boolean different = chosen == null || Math.abs(chosen - suggested) > 0.005;
+        if (chosen != null && chosen < suggested - 0.005) {
+            text = "⚠ Não é o ideal: a sugerida é " + plain(suggested) + "%. Com " + plain(chosen)
+                    + "% vais apostar sem vantagem suficiente para a tua banca.";
+            color = Theme.WARNING;
+        } else if (chosen != null && different) {
+            text += " Com " + plain(chosen) + "% apostas em menos mãos.";
+        }
+        minEdgeAdviceLabel.setText("<html>" + text + "</html>");
+        minEdgeAdviceLabel.setForeground(color);
+        useSuggestedButton.setVisible(different);
+    }
+
+    /*
+     * Se o utilizador acabou de escolher um valor pior que o sugerido, avisa
+     * antes de o aceitar. Devolve o valor a usar, ou null para ficar no ecrã.
+     */
+    private Double confirmMinEdge(double chosen) {
+        Double suggested = suggestedMinEdge();
+        boolean changed = Math.abs(chosen - loadedMinEdge) > 0.005;
+        if (suggested == null || chosen >= suggested - 0.005 || !changed) {
+            return chosen;
+        }
+        Object[] options = {"Usar " + plain(suggested) + "%", "Manter " + plain(chosen) + "% por minha conta", "Cancelar"};
+        int answer = JOptionPane.showOptionDialog(this,
+                "Escolheste uma vantagem mínima de " + plain(chosen) + "%, abaixo da sugerida ("
+                        + plain(suggested) + "%).\nNão é o ideal: vais apostar em mãos sem vantagem suficiente para a tua banca.",
+                "Vantagem mínima", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE,
+                null, options, options[0]);
+        if (answer == 0) {
+            minEdgeField.setText(plain(suggested));
+            return suggested;
+        }
+        return answer == 1 ? chosen : null;
     }
 
     /*
@@ -203,7 +318,15 @@ public class RulesPanel extends JPanel {
         JPanel titles = Theme.transparent(new GridLayout(0, 1, 0, 4));
         titles.add(title);
         titles.add(subtitleLabel);
-        hero.add(titles, BorderLayout.NORTH);
+        FlatButton historyButton = new FlatButton("Histórico de bancas", FlatButton.Style.NEUTRAL);
+        historyButton.setToolTipText("Ver as bancas guardadas, ou guardar a atual e começar outra");
+        historyButton.addActionListener(e -> listener.onHistoryRequested());
+        JPanel historyWrap = Theme.transparent(new FlowLayout(FlowLayout.RIGHT, 0, 4));
+        historyWrap.add(historyButton);
+        JPanel titleRow = Theme.transparent(new BorderLayout());
+        titleRow.add(titles, BorderLayout.CENTER);
+        titleRow.add(historyWrap, BorderLayout.EAST);
+        hero.add(titleRow, BorderLayout.NORTH);
         hero.add(buildProfileCard(), BorderLayout.CENTER);
 
         JPanel presets = Theme.transparent(new FlowLayout(FlowLayout.LEFT, 8, 0));
@@ -301,6 +424,12 @@ public class RulesPanel extends JPanel {
         JPanel center = Theme.transparent(new BorderLayout());
         center.add(method, BorderLayout.NORTH);
         center.add(grid, BorderLayout.CENTER);
+
+        JPanel advice = Theme.transparent(new BorderLayout(10, 0));
+        advice.setBorder(new EmptyBorder(8, 0, 0, 0));
+        advice.add(minEdgeAdviceLabel, BorderLayout.CENTER);
+        advice.add(useSuggestedButton, BorderLayout.EAST);
+        center.add(advice, BorderLayout.SOUTH);
         card.add(center, BorderLayout.CENTER);
 
         JPanel south = Theme.transparent(new GridBagLayout());
@@ -450,9 +579,13 @@ public class RulesPanel extends JPanel {
                     selectedProfile == null ? "" : selectedProfile.name());
 
             errorLabel.setText(" ");
+            Double acceptedMinEdge = confirmMinEdge(minEdge);
+            if (acceptedMinEdge == null) {
+                return;
+            }
             listener.onRulesConfirmed(new Setup(
                     table.rules(), bankroll, table.minBet(), table.maxBet(), table.chipStep(),
-                    minEdge, cap / 100.0, table.cashOutEnabled(),
+                    acceptedMinEdge, cap / 100.0, table.cashOutEnabled(),
                     modeControl.getSelected(), newSessionSwitch.isSelected(),
                     selectedProfile == null ? null : table));
         } catch (IllegalArgumentException ex) {

@@ -55,6 +55,7 @@ public class BankHistoryDialog extends JDialog {
     private final JLabel statsLabel = Theme.label(" ", Theme.BODY, Theme.TEXT_MUTED);
     private final JLabel comparisonLabel = Theme.label(" ", Theme.BODY, Theme.TEXT_MUTED);
     private final JLabel handsNoteLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_DIM);
+    private final FlatButton newBankButton = new FlatButton("Guardar esta e começar outra…", FlatButton.Style.PRIMARY);
     private final FlatButton renameButton = new FlatButton("Mudar nome…", FlatButton.Style.NEUTRAL);
     private final FlatButton deleteButton = new FlatButton("Apagar…", FlatButton.Style.GHOST);
 
@@ -66,7 +67,8 @@ public class BankHistoryDialog extends JDialog {
         }
     };
 
-    public BankHistoryDialog(Frame owner, BankArchiveRepository repository, AppState currentState) {
+    public BankHistoryDialog(Frame owner, BankArchiveRepository repository, AppState currentState,
+                             Runnable startNewBank) {
         super(owner, "Histórico de bancas", true);
         this.repository = repository;
         this.currentState = currentState;
@@ -75,11 +77,19 @@ public class BankHistoryDialog extends JDialog {
         content.setBorder(new EmptyBorder(18, 18, 18, 18));
         content.add(buildList(), BorderLayout.WEST);
         content.add(buildDetail(), BorderLayout.CENTER);
+        JLabel where = Theme.label("As bancas guardadas estão no teu computador, em " + BankArchiveRepository.getDirectory(),
+                Theme.SMALL, Theme.TEXT_DIM);
+        where.setBorder(new EmptyBorder(10, 4, 0, 0));
+        content.add(where, BorderLayout.SOUTH);
         setContentPane(content);
 
         list.addListSelectionListener(e -> showSelected());
         renameButton.addActionListener(e -> rename());
         deleteButton.addActionListener(e -> delete());
+        newBankButton.addActionListener(e -> {
+            dispose();
+            startNewBank.run();
+        });
 
         refresh(null);
         setSize(1060, 640);
@@ -122,6 +132,7 @@ public class BankHistoryDialog extends JDialog {
         lines.add(comparisonLabel);
 
         JPanel buttons = Theme.transparent(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        buttons.add(newBankButton);
         buttons.add(renameButton);
         buttons.add(deleteButton);
 
@@ -197,6 +208,7 @@ public class BankHistoryDialog extends JDialog {
         }
         BankArchive archive = item.archive();
         AppState s = item.state();
+        newBankButton.setVisible(archive == null);
         renameButton.setVisible(archive != null);
         deleteButton.setVisible(archive != null);
 

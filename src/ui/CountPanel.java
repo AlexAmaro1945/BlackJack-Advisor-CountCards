@@ -13,6 +13,7 @@ import model.HoleCardRule;
 import model.Rules;
 import model.SessionStats;
 import model.WagerResultType;
+import strategy.BankrollManager;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -90,6 +91,7 @@ public class CountPanel extends JPanel {
     private JLabel shouldPlayLabel;
     private JLabel betReasonLabel;
     private JLabel betLimitsLabel;
+    private JLabel minEdgeLabel;
 
     // --- Aposta da mão em curso ---
     private JTextField stakeField;
@@ -184,7 +186,19 @@ public class CountPanel extends JPanel {
         FlatButton rulesButton = new FlatButton("⚙  Rules", FlatButton.Style.PRIMARY);
         rulesButton.setToolTipText("Ver ou mudar as regras da mesa e a configuração da banca");
         rulesButton.addActionListener(e -> mainFrame.openRulesScreen());
-        header.add(rulesButton, BorderLayout.EAST);
+
+        FlatButton newBankButton = new FlatButton("Nova banca…", FlatButton.Style.NEUTRAL);
+        newBankButton.setToolTipText("Guarda a banca atual no histórico, com um nome, e começa outra");
+        newBankButton.addActionListener(e -> mainFrame.startNewBank());
+        FlatButton historyButton = new FlatButton("Histórico de bancas", FlatButton.Style.NEUTRAL);
+        historyButton.setToolTipText("Ver as bancas guardadas e as jogadas de cada uma");
+        historyButton.addActionListener(e -> mainFrame.openBankHistory());
+
+        JPanel buttons = Theme.transparent(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        buttons.add(newBankButton);
+        buttons.add(historyButton);
+        buttons.add(rulesButton);
+        header.add(buttons, BorderLayout.EAST);
 
         return header;
     }
@@ -557,6 +571,10 @@ public class CountPanel extends JPanel {
         gbc.insets = new Insets(8, 2, 0, 0);
         content.add(betLimitsLabel, gbc);
 
+        minEdgeLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_DIM);
+        gbc.insets = new Insets(3, 2, 0, 0);
+        content.add(minEdgeLabel, gbc);
+
         card.add(content, BorderLayout.CENTER);
         return card;
     }
@@ -687,18 +705,6 @@ public class CountPanel extends JPanel {
         center.add(buildBetChoice(), BorderLayout.NORTH);
         center.add(grid, BorderLayout.CENTER);
         card.add(center, BorderLayout.CENTER);
-
-        FlatButton newSession = new FlatButton("Nova banca…", FlatButton.Style.GHOST);
-        newSession.setToolTipText("Guarda a banca atual no histórico, com um nome, e começa outra");
-        newSession.addActionListener(e -> mainFrame.startNewBank());
-        FlatButton history = new FlatButton("Histórico", FlatButton.Style.GHOST);
-        history.setToolTipText("Ver as bancas guardadas e as jogadas de cada uma");
-        history.addActionListener(e -> mainFrame.openBankHistory());
-        JPanel south = Theme.transparent(new GridLayout(1, 2, 8, 0));
-        south.setBorder(new EmptyBorder(12, 0, 0, 0));
-        south.add(newSession);
-        south.add(history);
-        card.add(south, BorderLayout.SOUTH);
         return card;
     }
 
@@ -1095,6 +1101,13 @@ public class CountPanel extends JPanel {
                     "Limites %s – %s · ficha %s · máx. %.0f%% da banca",
                     plainMoney(config.getMinBet()), plainMoney(config.getMaxBet()),
                     plainMoney(config.getChipStep()), config.getMaxBetPercentOfBankroll() * 100.0));
+
+            double suggested = BankrollManager.suggestMinEdgePercent(config.getCurrentBankroll(), config.getMinBet());
+            boolean tooLow = config.getMinEdgeToPlay() < suggested - 0.005;
+            minEdgeLabel.setText(String.format(Locale.US, "%sVantagem mínima %.2f%% · sugerida %.2f%%",
+                    tooLow ? "⚠ " : "", config.getMinEdgeToPlay(), suggested));
+            minEdgeLabel.setForeground(tooLow ? Theme.WARNING : Theme.TEXT_DIM);
+            minEdgeLabel.setToolTipText(tooLow ? "Abaixo da sugerida: não é o ideal. Muda em Rules." : null);
         }
 
         if (stats != null) {
