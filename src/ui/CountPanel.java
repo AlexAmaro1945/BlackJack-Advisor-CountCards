@@ -1,9 +1,9 @@
 package ui;
 
-import model.BetDecision;
-import model.BetSizingConfig;
 import model.Action;
 import model.ActionOutcome;
+import model.BetDecision;
+import model.BetSizingConfig;
 import model.CalculationMode;
 import model.DoubleRule;
 import model.HandAnalysisResult;
@@ -13,925 +13,743 @@ import model.SessionStats;
 import model.WagerResultType;
 
 import javax.swing.*;
-import javax.swing.border.TitledBorder;
+import javax.swing.border.EmptyBorder;
 import java.awt.*;
+import java.util.EnumMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
 /*
- * Painel principal da UI.
+ * Ecrã de jogo ("a mesa").
  *
- * Responsabilidades:
- * - construir todos os sub-painéis (controlos gerais, mão atual,
- *   cartas expostas, contagem, análise, cash out, bankroll/sessão)
- * - expor métodos "update", "clear" e "sync" para o MainFrame
- *   atualizar a UI sem o painel ter lógica de negócio própria
+ * Layout em 3 colunas:
+ * - esquerda: contagem (Hi-Lo manual ou exata) e perspetiva da próxima mão
+ * - centro:   mão atual + jogada recomendada (EV de cada ação)
+ * - direita:  banca, registo de resultados, estatísticas da sessão e cash out
  *
- * O painel não decide nada sozinho: só reencaminha ações do
- * utilizador (cliques, texto) para o MainFrame, e reflete o
- * estado que o MainFrame lhe manda.
+ * As regras da mesa já não estão aqui: definem-se no ecrã de regras
+ * (RulesPanel), que se abre pelo botão "Rules" no cabeçalho.
+ *
+ * Tal como antes, o painel não decide nada: reencaminha as ações para
+ * o MainFrame e mostra o estado que o MainFrame lhe manda.
  */
 public class CountPanel extends JPanel {
 
     private final MainFrame mainFrame;
 
-    // Evita que listeners disparem chamadas ao MainFrame quando estamos
-    // apenas a sincronizar a UI a partir do estado guardado (loadPersistedState).
     private boolean syncingControls = false;
 
-    private JComboBox<String> modeCombo;
-    private JButton plusButton;
-    private JButton minusButton;
-    private JButton resetButton;
+    // --- Cabeçalho ---
+    private final JLabel rulesSummaryLabel = Theme.label(" ", Theme.BODY, Theme.TEXT_MUTED);
 
-    private JSpinner totalDecksSpinner;
-    private JSpinner decksRemainingSpinner;
-
-    private JComboBox<String> soft17Combo;
-    private JCheckBox surrenderCheckBox;
-    private JCheckBox dasCheckBox;
-    private JCheckBox surrenderVsAceCheckBox;
-    private JComboBox<String> payoutCombo;
-    private JComboBox<HoleCardRule> holeCardCombo;
-    private JComboBox<DoubleRule> doubleRuleCombo;
-    private JComboBox<String> maxSplitHandsCombo;
-    private JCheckBox resplitAcesCheckBox;
-    private JCheckBox hitSplitAcesCheckBox;
-
-    private JTextField playerHandField;
-    private JTextField dealerCardField;
-    private JButton confirmCurrentHandButton;
-    private JButton endCurrentHandButton;
-
-    private JTextField exposedCardsField;
-    private JButton addExposedCardsButton;
-
+    // --- Contagem ---
+    private SegmentedControl<CalculationMode> modeControl;
     private JLabel runningCountLabel;
     private JLabel trueCountLabel;
+    private JLabel countHintLabel;
+    private FlatButton plusButton;
+    private FlatButton minusButton;
+    private JSpinner decksRemainingSpinner;
+    private JLabel exactDecksLabel;
+    private JPanel decksRemainingRow;
+
+    // --- Próxima mão ---
     private JLabel playerEdgeLabel;
-    private JLabel winLabel;
-    private JLabel pushLabel;
-    private JLabel loseLabel;
+    private JLabel outlookDetailLabel;
+    private EvBar outlookBar;
 
-    private JLabel knownPlayerEdgeLabel;
-    private JLabel knownTrueCountLabel;
-    private JLabel knownDecksRemainingLabel;
+    // --- Mão atual ---
+    private JTextField playerHandField;
+    private JTextField dealerCardField;
+    private JTextField exposedCardsField;
 
-    private JLabel nextWinLabel;
-    private JLabel nextPushLabel;
-    private JLabel nextLoseLabel;
-
+    // --- Análise ---
     private JLabel bestActionLabel;
     private JLabel bestEvLabel;
-    private JLabel engineLabel;
-    private JLabel standLabel;
-    private JLabel hitLabel;
-    private JLabel doubleLabel;
-    private JLabel splitLabel;
-    private JLabel surrenderLabel;
-    private JLabel analysisMessageLabel;
     private JLabel chartLabel;
     private JLabel insuranceLabel;
     private JLabel noteLabel;
+    private JLabel engineLabel;
+    private JLabel analysisMessageLabel;
+    private final Map<Action, EvBar> actionBars = new EnumMap<>(Action.class);
 
-    // --- Cash Out ---
-    // checkbox liga/desliga a funcionalidade consoante o casino a tenha ou não
-    private JCheckBox cashOutEnabledCheckBox;
+    // --- Banca ---
+    private JLabel currentBankrollLabel;
+    private JLabel sessionProfitLabel;
+    private JLabel recommendedBetLabel;
+    private JLabel shouldPlayLabel;
+    private JLabel betReasonLabel;
+    private JLabel betLimitsLabel;
+
+    // --- Sessão ---
+    private JLabel roundsLabel;
+    private JLabel handsLabel;
+    private JLabel winsLabel;
+    private JLabel lossesLabel;
+    private JLabel pushesLabel;
+    private JLabel blackjacksLabel;
+    private JLabel doublesLabel;
+    private JLabel splitsLabel;
+
+    // --- Cash out ---
+    private RoundedPanel cashOutCard;
     private JTextField cashOutOfferField;
-    private JButton evaluateCashOutButton;
     private JLabel cashOutOfferLabel;
     private JLabel cashOutContinuationLabel;
     private JLabel cashOutRecommendationLabel;
 
-    private JTextField bankrollInitialField;
-    private JTextField minBetField;
-    private JTextField maxBetField;
-    private JTextField chipStepField;
-    private JTextField minEdgeField;
-    private JTextField bankrollCapPercentField;
-
-    private JButton applySessionConfigButton;
-    private JButton newSettingButton;
-
-    private JButton winResultButton;
-    private JButton lossResultButton;
-    private JButton pushResultButton;
-    private JButton blackjackResultButton;
-    private JButton doubleWinButton;
-    private JButton doubleLossButton;
-    private JButton doublePushButton;
-    private JButton splitCustomButton;
-
-    private JLabel sessionCurrentEdgeLabel;
-    private JLabel currentBankrollLabel;
-    private JLabel sessionProfitLabel;
-    private JLabel roundsResolvedLabel;
-    private JLabel handsResolvedLabel;
-    private JLabel sessionWinsLabel;
-    private JLabel sessionLossesLabel;
-    private JLabel sessionPushesLabel;
-    private JLabel sessionBlackjacksLabel;
-    private JLabel sessionDoubleWinsLabel;
-    private JLabel sessionDoubleLossesLabel;
-    private JLabel sessionDoublePushesLabel;
-    private JLabel sessionSplitRoundsLabel;
-    private JLabel recommendedBetLabel;
-    private JLabel shouldPlayLabel;
-    private JLabel betReasonLabel;
-
     public CountPanel(MainFrame mainFrame) {
         this.mainFrame = mainFrame;
 
-        setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
+        setLayout(new BorderLayout());
+        setBackground(Theme.BACKGROUND);
 
-        // Ordem visual de cima para baixo na janela
-        add(buildTopControlPanel());
-        add(buildRulesPanel());
-        add(buildExactHandPanel());
-        add(buildObservedCardsPanel());
-        add(buildSummaryPanel());
-        add(buildKnownExactStatePanel());
-        add(buildNextHandOutlookPanel());
-        add(buildAnalysisPanel());   // inclui o painel de Cash Out lá dentro
-        add(buildBankrollPanel());
-    }
+        add(buildHeader(), BorderLayout.NORTH);
 
-    /*
-     * Painel do topo: modo de cálculo, contagem manual (+1/-1/reset),
-     * número de decks, decks restantes, regras da mesa (soft17, surrender, DAS).
-     */
-    private JPanel buildTopControlPanel() {
-        JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT));
-
-        modeCombo = new JComboBox<>(new String[]{
-                "Approx shoe from count",
-                "Exact composition"
-        });
-
-        plusButton = new JButton("+1");
-        minusButton = new JButton("-1");
-        resetButton = new JButton("Reset");
-
-        totalDecksSpinner = new JSpinner(new SpinnerNumberModel(6, 1, 8, 1));
-        decksRemainingSpinner = new JSpinner(new SpinnerNumberModel(6.0, 0.5, 8.0, 0.5));
-
-        soft17Combo = new JComboBox<>(new String[]{"S17", "H17"});
-        surrenderCheckBox = new JCheckBox("Surrender");
-        dasCheckBox = new JCheckBox("DAS", true);
-
-        panel.add(new JLabel("Mode:"));
-        panel.add(modeCombo);
-        panel.add(plusButton);
-        panel.add(minusButton);
-        panel.add(resetButton);
-
-        panel.add(new JLabel("Total Decks:"));
-        panel.add(totalDecksSpinner);
-
-        panel.add(new JLabel("Decks Remaining:"));
-        panel.add(decksRemainingSpinner);
-
-        panel.add(new JLabel("Soft 17:"));
-        panel.add(soft17Combo);
-
-        panel.add(surrenderCheckBox);
-        panel.add(dasCheckBox);
-
-        // Cada listener ignora o evento se estivermos a sincronizar (ver syncingControls)
-        modeCombo.addActionListener(e -> {
-            if (syncingControls) {
-                return;
-            }
-            if (modeCombo.getSelectedIndex() == 0) {
-                mainFrame.setCalculationMode(CalculationMode.TC_APPROX_SHOE);
-            } else {
-                mainFrame.setCalculationMode(CalculationMode.EXACT_COMPOSITION);
-            }
-        });
-
-        plusButton.addActionListener(e -> mainFrame.incrementCount());
-        minusButton.addActionListener(e -> mainFrame.decrementCount());
-        resetButton.addActionListener(e -> mainFrame.resetShoeOnly());
-
-        totalDecksSpinner.addChangeListener(e -> {
-            if (syncingControls) {
-                return;
-            }
-            mainFrame.setTotalDecks((Integer) totalDecksSpinner.getValue());
-        });
-
-        decksRemainingSpinner.addChangeListener(e -> {
-            if (syncingControls) {
-                return;
-            }
-            mainFrame.setDecksRemaining((Double) decksRemainingSpinner.getValue());
-        });
-
-        soft17Combo.addActionListener(e -> {
-            if (syncingControls) {
-                return;
-            }
-            boolean dealerHitsSoft17 = "H17".equals(soft17Combo.getSelectedItem());
-            mainFrame.setDealerHitsSoft17(dealerHitsSoft17);
-        });
-
-        surrenderCheckBox.addActionListener(e -> {
-            if (syncingControls) {
-                return;
-            }
-            mainFrame.setSurrenderAllowed(surrenderCheckBox.isSelected());
-        });
-
-        dasCheckBox.addActionListener(e -> {
-            if (syncingControls) {
-                return;
-            }
-            mainFrame.setDoubleAfterSplitAllowed(dasCheckBox.isSelected());
-        });
-
-        return panel;
-    }
-
-    /*
-     * Regras da mesa que mudam os cálculos: pagamento do blackjack,
-     * hole card (peek / ENHC / OBO), restrições de double, re-split,
-     * e se o surrender é permitido contra Ás ("desistir" português não é).
-     */
-    private JPanel buildRulesPanel() {
-        JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        panel.setBorder(new TitledBorder("Regras da mesa"));
-
-        payoutCombo = new JComboBox<>(PAYOUT_LABELS);
-        holeCardCombo = new JComboBox<>(HoleCardRule.values());
-        doubleRuleCombo = new JComboBox<>(DoubleRule.values());
-        maxSplitHandsCombo = new JComboBox<>(new String[]{"2 mãos (sem re-split)", "3 mãos", "4 mãos"});
-        maxSplitHandsCombo.setSelectedIndex(2);
-        resplitAcesCheckBox = new JCheckBox("Re-split de ases");
-        hitSplitAcesCheckBox = new JCheckBox("Hit em ases separados");
-        surrenderVsAceCheckBox = new JCheckBox("Surrender vs Ás", true);
-
-        panel.add(new JLabel("BJ paga:"));
-        panel.add(payoutCombo);
-        panel.add(new JLabel("Hole card:"));
-        panel.add(holeCardCombo);
-        panel.add(doubleRuleCombo);
-        panel.add(new JLabel("Split até:"));
-        panel.add(maxSplitHandsCombo);
-        panel.add(resplitAcesCheckBox);
-        panel.add(hitSplitAcesCheckBox);
-        panel.add(surrenderVsAceCheckBox);
-
-        payoutCombo.addActionListener(e -> {
-            if (!syncingControls) {
-                mainFrame.setBlackjackPayout(PAYOUT_VALUES[payoutCombo.getSelectedIndex()]);
-            }
-        });
-        holeCardCombo.addActionListener(e -> {
-            if (!syncingControls) {
-                mainFrame.setHoleCardRule((HoleCardRule) holeCardCombo.getSelectedItem());
-            }
-        });
-        doubleRuleCombo.addActionListener(e -> {
-            if (!syncingControls) {
-                mainFrame.setDoubleRule((DoubleRule) doubleRuleCombo.getSelectedItem());
-            }
-        });
-        maxSplitHandsCombo.addActionListener(e -> {
-            if (!syncingControls) {
-                mainFrame.setMaxSplitHands(maxSplitHandsCombo.getSelectedIndex() + 2);
-            }
-        });
-        resplitAcesCheckBox.addActionListener(e -> {
-            if (!syncingControls) {
-                mainFrame.setResplitAcesAllowed(resplitAcesCheckBox.isSelected());
-            }
-        });
-        hitSplitAcesCheckBox.addActionListener(e -> {
-            if (!syncingControls) {
-                mainFrame.setHitSplitAcesAllowed(hitSplitAcesCheckBox.isSelected());
-            }
-        });
-        surrenderVsAceCheckBox.addActionListener(e -> {
-            if (!syncingControls) {
-                mainFrame.setSurrenderVsAceAllowed(surrenderVsAceCheckBox.isSelected());
-            }
-        });
-
-        return panel;
-    }
-
-    private static final String[] PAYOUT_LABELS = {"3:2", "6:5", "1:1"};
-    private static final double[] PAYOUT_VALUES = {1.5, 1.2, 1.0};
-
-    /*
-     * "Current Hand": onde o utilizador insere a mão do jogador e a
-     * upcard do dealer, e confirma/termina a mão.
-     */
-    private JPanel buildExactHandPanel() {
-        JPanel panel = new JPanel(new GridBagLayout());
-        panel.setBorder(new TitledBorder("Current Hand"));
+        JPanel body = new WidthTrackingPanel(new GridBagLayout());
+        body.setBorder(new EmptyBorder(18, 18, 18, 18));
 
         GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(6, 6, 6, 6);
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-
-        playerHandField = new JTextField(12);
-        dealerCardField = new JTextField(8);
-
-        confirmCurrentHandButton = new JButton("Confirm Current Hand");
-        endCurrentHandButton = new JButton("End Current Hand");
+        gbc.fill = GridBagConstraints.BOTH;
+        gbc.anchor = GridBagConstraints.NORTH;
+        gbc.weighty = 1.0;
+        gbc.gridy = 0;
 
         gbc.gridx = 0;
-        gbc.gridy = 0;
-        panel.add(new JLabel("Player hand:"), gbc);
+        gbc.weightx = 0.0;
+        gbc.insets = new Insets(0, 0, 0, 9);
+        body.add(fixedWidth(stack(buildCountCard(), buildOutlookCard()), 310), gbc);
 
         gbc.gridx = 1;
-        panel.add(playerHandField, gbc);
-
-        gbc.gridx = 2;
-        panel.add(new JLabel("Dealer upcard:"), gbc);
-
-        gbc.gridx = 3;
-        panel.add(dealerCardField, gbc);
-
-        gbc.gridx = 1;
-        gbc.gridy = 1;
-        panel.add(confirmCurrentHandButton, gbc);
-
-        gbc.gridx = 3;
-        panel.add(endCurrentHandButton, gbc);
-
-        confirmCurrentHandButton.addActionListener(e ->
-                mainFrame.confirmCurrentHand(
-                        playerHandField.getText(),
-                        dealerCardField.getText()
-                ));
-
-        endCurrentHandButton.addActionListener(e -> {
-            mainFrame.endCurrentHand();
-            playerHandField.setText("");
-            dealerCardField.setText("");
-        });
-
-        return panel;
-    }
-
-    /*
-     * "Observed Cards": para registar cartas vistas mas que não fazem
-     * parte da mão atual (ex.: cartas de outros jogadores na mesa),
-     * de forma a manter o shoe exato atualizado.
-     */
-    private JPanel buildObservedCardsPanel() {
-        JPanel panel = new JPanel(new GridBagLayout());
-        panel.setBorder(new TitledBorder("Observed Cards"));
-
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(6, 6, 6, 6);
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-
-        exposedCardsField = new JTextField(20);
-        addExposedCardsButton = new JButton("Add Exposed Cards");
-        addExposedCardsButton.setPreferredSize(new Dimension(170, 32));
-
-        gbc.gridx = 0;
-        gbc.gridy = 0;
-        gbc.weightx = 0.0;
-        panel.add(new JLabel("New exposed cards:"), gbc);
-
-        gbc.gridx = 1;
-        gbc.weightx = 0.0;
-        panel.add(exposedCardsField, gbc);
-
-        gbc.gridx = 2;
-        gbc.weightx = 0.0;
-        panel.add(addExposedCardsButton, gbc);
-
-        gbc.gridx = 3;
         gbc.weightx = 1.0;
-        panel.add(Box.createHorizontalStrut(1), gbc);
+        gbc.insets = new Insets(0, 9, 0, 9);
+        body.add(stack(buildHandCard(), buildAnalysisCard()), gbc);
 
-        addExposedCardsButton.addActionListener(e -> {
-            String text = exposedCardsField.getText();
+        gbc.gridx = 2;
+        gbc.weightx = 0.0;
+        gbc.insets = new Insets(0, 9, 0, 0);
+        body.add(fixedWidth(stack(buildBankrollCard(), buildResultsCard(), buildCashOutCard(), buildStatsCard()), 340), gbc);
 
-            if (text == null || text.trim().isEmpty()) {
-                JOptionPane.showMessageDialog(
-                        this,
-                        "Insere cartas antes de adicionar.",
-                        "Aviso",
-                        JOptionPane.WARNING_MESSAGE
-                );
-                return;
+        JScrollPane scroll = new JScrollPane(body,
+                ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        scroll.setBorder(null);
+        scroll.getViewport().setBackground(Theme.BACKGROUND);
+        scroll.getVerticalScrollBar().setUnitIncrement(16);
+        add(scroll, BorderLayout.CENTER);
+    }
+
+    // ---------------------------------------------------------------------
+    // Cabeçalho
+    // ---------------------------------------------------------------------
+
+    private JComponent buildHeader() {
+        JPanel header = new JPanel(new BorderLayout(16, 0));
+        header.setBackground(Theme.HEADER);
+        header.setBorder(new EmptyBorder(12, 22, 12, 22));
+
+        JPanel left = Theme.transparent(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        JLabel title = Theme.label("♠  Blackjack Advisor", Theme.TITLE, Theme.TEXT);
+        title.setBorder(new EmptyBorder(0, 0, 0, 18));
+        left.add(title);
+        left.add(rulesSummaryLabel);
+        header.add(left, BorderLayout.CENTER);
+
+        FlatButton rulesButton = new FlatButton("⚙  Rules", FlatButton.Style.PRIMARY);
+        rulesButton.setToolTipText("Ver ou mudar as regras da mesa e a configuração da banca");
+        rulesButton.addActionListener(e -> mainFrame.openRulesScreen());
+        header.add(rulesButton, BorderLayout.EAST);
+
+        return header;
+    }
+
+    public void updateRulesSummary(Rules rules) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(rules.getNumberOfDecks()).append(rules.getNumberOfDecks() == 1 ? " baralho" : " baralhos");
+        sb.append("  ·  ").append(rules.isDealerHitsSoft17() ? "H17" : "S17");
+        sb.append("  ·  BJ ").append(payoutLabel(rules.getBlackjackPayout()));
+        sb.append("  ·  ").append(holeCardShort(rules.getHoleCardRule()));
+        sb.append("  ·  ").append(doubleShort(rules.getDoubleRule()));
+        if (rules.isDoubleAfterSplitAllowed()) {
+            sb.append("  ·  DAS");
+        }
+        if (rules.isSurrenderAllowed()) {
+            sb.append(rules.isSurrenderVsAceAllowed() ? "  ·  Surrender" : "  ·  Surrender (exc. Ás)");
+        }
+        rulesSummaryLabel.setText(sb.toString());
+    }
+
+    private static String payoutLabel(double payout) {
+        if (Math.abs(payout - 1.5) < 1e-9) {
+            return "3:2";
+        }
+        if (Math.abs(payout - 1.2) < 1e-9) {
+            return "6:5";
+        }
+        if (Math.abs(payout - 1.0) < 1e-9) {
+            return "1:1";
+        }
+        return String.format(Locale.US, "%.2fx", payout);
+    }
+
+    private static String holeCardShort(HoleCardRule rule) {
+        return switch (rule) {
+            case PEEK -> "Peek";
+            case ENHC -> "ENHC";
+            case ENHC_OBO -> "ENHC+OBO";
+        };
+    }
+
+    private static String doubleShort(DoubleRule rule) {
+        return switch (rule) {
+            case ANY_TWO -> "Double qualquer";
+            case NINE_TO_ELEVEN -> "Double 9-11";
+            case TEN_ELEVEN -> "Double 10-11";
+        };
+    }
+
+    // ---------------------------------------------------------------------
+    // Coluna esquerda: contagem
+    // ---------------------------------------------------------------------
+
+    private JComponent buildCountCard() {
+        RoundedPanel card = Theme.card("Contagem");
+        JPanel content = Theme.transparent(new GridBagLayout());
+        GridBagConstraints gbc = vertical();
+
+        modeControl = new SegmentedControl<>(
+                List.of(CalculationMode.TC_APPROX_SHOE, CalculationMode.EXACT_COMPOSITION),
+                List.of("Hi-Lo", "Cartas exatas"));
+        modeControl.setToolTipText("Hi-Lo: contas com +1/-1 · Cartas exatas: escreves as cartas que saem");
+        modeControl.setOnChange(mode -> {
+            if (!syncingControls) {
+                mainFrame.setCalculationMode(mode);
+            }
+        });
+        content.add(modeControl, gbc);
+
+        JPanel tiles = Theme.transparent(new GridLayout(1, 2, 10, 0));
+        runningCountLabel = Theme.label("0", Theme.NUMBER, Theme.TEXT);
+        trueCountLabel = Theme.label("0.00", Theme.NUMBER, Theme.TEXT);
+        tiles.add(tile("Running count", runningCountLabel));
+        tiles.add(tile("True count", trueCountLabel));
+        gbc.insets = new Insets(14, 0, 0, 0);
+        content.add(tiles, gbc);
+
+        JPanel plusMinus = Theme.transparent(new GridLayout(1, 2, 10, 0));
+        minusButton = new FlatButton("−1   (10, A)", FlatButton.Style.DANGER);
+        plusButton = new FlatButton("+1   (2 – 6)", FlatButton.Style.SUCCESS);
+        minusButton.setFont(Theme.NUMBER_SMALL.deriveFont(15f));
+        plusButton.setFont(Theme.NUMBER_SMALL.deriveFont(15f));
+        minusButton.setBorder(new EmptyBorder(14, 8, 14, 8));
+        plusButton.setBorder(new EmptyBorder(14, 8, 14, 8));
+        minusButton.addActionListener(e -> mainFrame.decrementCount());
+        plusButton.addActionListener(e -> mainFrame.incrementCount());
+        plusMinus.add(minusButton);
+        plusMinus.add(plusButton);
+        gbc.insets = new Insets(12, 0, 0, 0);
+        content.add(plusMinus, gbc);
+
+        decksRemainingRow = Theme.transparent(new BorderLayout(10, 0));
+        decksRemainingRow.add(Theme.label("Baralhos por jogar", Theme.BODY_BOLD, Theme.TEXT_MUTED), BorderLayout.CENTER);
+        decksRemainingSpinner = Theme.spinner(new SpinnerNumberModel(6.0, 0.5, 8.0, 0.5));
+        decksRemainingSpinner.addChangeListener(e -> {
+            if (!syncingControls) {
+                mainFrame.setDecksRemaining((Double) decksRemainingSpinner.getValue());
+            }
+        });
+        exactDecksLabel = Theme.label("-", Theme.BODY_BOLD, Theme.TEXT);
+        exactDecksLabel.setVisible(false);
+        JPanel decksValue = Theme.transparent(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        decksValue.add(decksRemainingSpinner);
+        decksValue.add(exactDecksLabel);
+        decksRemainingRow.add(decksValue, BorderLayout.EAST);
+        gbc.insets = new Insets(14, 0, 0, 0);
+        content.add(decksRemainingRow, gbc);
+
+        countHintLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_DIM);
+        gbc.insets = new Insets(8, 0, 0, 0);
+        content.add(countHintLabel, gbc);
+
+        FlatButton resetButton = new FlatButton("Baralhar (novo sapato)", FlatButton.Style.GHOST);
+        resetButton.setToolTipText("Põe a contagem a zero e esquece as cartas vistas. A banca não muda.");
+        resetButton.addActionListener(e -> mainFrame.resetShoeOnly());
+        gbc.insets = new Insets(12, 0, 0, 0);
+        content.add(resetButton, gbc);
+
+        card.add(content, BorderLayout.CENTER);
+        return card;
+    }
+
+    private JComponent buildOutlookCard() {
+        RoundedPanel card = Theme.card("Próxima mão");
+        JPanel content = Theme.transparent(new GridBagLayout());
+        GridBagConstraints gbc = vertical();
+
+        JPanel edgeRow = Theme.transparent(new BorderLayout());
+        edgeRow.add(Theme.label("Vantagem do jogador", Theme.BODY_BOLD, Theme.TEXT_MUTED), BorderLayout.WEST);
+        playerEdgeLabel = Theme.label("-", Theme.NUMBER_SMALL, Theme.TEXT);
+        edgeRow.add(playerEdgeLabel, BorderLayout.EAST);
+        content.add(edgeRow, gbc);
+
+        outlookBar = new EvBar("Ronda");
+        gbc.insets = new Insets(10, 0, 0, 0);
+        content.add(outlookBar, gbc);
+
+        outlookDetailLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_DIM);
+        gbc.insets = new Insets(4, 0, 0, 0);
+        content.add(outlookDetailLabel, gbc);
+
+        card.add(content, BorderLayout.CENTER);
+        return card;
+    }
+
+    // ---------------------------------------------------------------------
+    // Coluna central: mão atual e análise
+    // ---------------------------------------------------------------------
+
+    private JComponent buildHandCard() {
+        RoundedPanel card = Theme.card("Mão atual");
+        JPanel content = Theme.transparent(new GridBagLayout());
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+        gbc.anchor = GridBagConstraints.WEST;
+
+        playerHandField = Theme.textField("", 12);
+        dealerCardField = Theme.textField("", 5);
+        exposedCardsField = Theme.textField("", 12);
+
+        playerHandField.addActionListener(e -> confirmHand());
+        dealerCardField.addActionListener(e -> confirmHand());
+        exposedCardsField.addActionListener(e -> addExposed());
+
+        gbc.gridy = 0;
+        gbc.gridx = 0;
+        gbc.weightx = 0.65;
+        gbc.insets = new Insets(0, 0, 0, 10);
+        content.add(labeled("As tuas cartas", "ex.: A,7 · 10 6 · 8 8", playerHandField), gbc);
+
+        gbc.gridx = 1;
+        gbc.weightx = 0.35;
+        gbc.insets = new Insets(0, 0, 0, 0);
+        content.add(labeled("Carta do dealer", "ex.: 6 ou A", dealerCardField), gbc);
+
+        JPanel handButtons = Theme.transparent(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        FlatButton analyzeButton = new FlatButton("Analisar jogada", FlatButton.Style.PRIMARY);
+        analyzeButton.addActionListener(e -> confirmHand());
+        FlatButton endButton = new FlatButton("Fim da mão", FlatButton.Style.NEUTRAL);
+        endButton.setToolTipText("Junta as cartas desta mão às cartas vistas e limpa os campos");
+        endButton.addActionListener(e -> mainFrame.endCurrentHand());
+        handButtons.add(analyzeButton);
+        handButtons.add(Box.createHorizontalStrut(10));
+        handButtons.add(endButton);
+
+        gbc.gridy = 1;
+        gbc.gridx = 0;
+        gbc.gridwidth = 2;
+        gbc.insets = new Insets(12, 0, 0, 0);
+        content.add(handButtons, gbc);
+
+        JSeparator separator = new JSeparator();
+        separator.setForeground(Theme.BORDER);
+        separator.setBackground(Theme.SURFACE);
+        gbc.gridy = 2;
+        gbc.insets = new Insets(16, 0, 12, 0);
+        content.add(separator, gbc);
+
+        JPanel exposedRow = Theme.transparent(new BorderLayout(10, 0));
+        exposedRow.add(labeled("Outras cartas vistas na mesa",
+                "cartas dos outros jogadores, hole card do dealer… (modo cartas exatas)",
+                exposedCardsField), BorderLayout.CENTER);
+        FlatButton addButton = new FlatButton("Adicionar", FlatButton.Style.NEUTRAL);
+        addButton.addActionListener(e -> addExposed());
+        JPanel addWrap = Theme.transparent(new BorderLayout());
+        addWrap.add(addButton, BorderLayout.SOUTH);
+        exposedRow.add(addWrap, BorderLayout.EAST);
+
+        gbc.gridy = 3;
+        gbc.insets = new Insets(0, 0, 0, 0);
+        content.add(exposedRow, gbc);
+
+        card.add(content, BorderLayout.CENTER);
+        return card;
+    }
+
+    private void confirmHand() {
+        mainFrame.confirmCurrentHand(playerHandField.getText(), dealerCardField.getText());
+    }
+
+    private void addExposed() {
+        String text = exposedCardsField.getText();
+        if (text == null || text.trim().isEmpty()) {
+            analysisMessageLabel.setText("Escreve as cartas vistas antes de adicionar.");
+            return;
+        }
+        mainFrame.addExposedCards(text);
+    }
+
+    private JComponent buildAnalysisCard() {
+        RoundedPanel card = Theme.card("Jogada recomendada");
+        JPanel content = Theme.transparent(new GridBagLayout());
+        GridBagConstraints gbc = vertical();
+
+        RoundedPanel badge = new RoundedPanel(Theme.SURFACE_ALT, Theme.BORDER, 14);
+        badge.setLayout(new BorderLayout(12, 0));
+        badge.setBorder(new EmptyBorder(14, 18, 14, 18));
+        bestActionLabel = Theme.label("—", Theme.HERO, Theme.GOLD);
+        bestEvLabel = Theme.label(" ", Theme.NUMBER_SMALL, Theme.TEXT_MUTED);
+        bestEvLabel.setHorizontalAlignment(SwingConstants.RIGHT);
+        badge.add(bestActionLabel, BorderLayout.WEST);
+        badge.add(bestEvLabel, BorderLayout.EAST);
+        content.add(badge, gbc);
+
+        chartLabel = Theme.label(" ", Theme.BODY, Theme.TEXT_MUTED);
+        gbc.insets = new Insets(10, 2, 0, 0);
+        content.add(chartLabel, gbc);
+
+        JPanel bars = Theme.transparent(new GridLayout(0, 1, 0, 2));
+        for (Action action : List.of(Action.STAND, Action.HIT, Action.DOUBLE, Action.SPLIT, Action.SURRENDER)) {
+            EvBar bar = new EvBar(actionName(action));
+            actionBars.put(action, bar);
+            bars.add(bar);
+        }
+        gbc.insets = new Insets(12, 0, 0, 0);
+        content.add(bars, gbc);
+
+        JPanel legend = Theme.transparent(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        legend.add(legendDot(Theme.POSITIVE, "ganha"));
+        legend.add(legendDot(Theme.TEXT_DIM, "empata"));
+        legend.add(legendDot(Theme.NEGATIVE, "perde"));
+        legend.add(Theme.label("   ·   EV por unidade apostada", Theme.SMALL, Theme.TEXT_DIM));
+        gbc.insets = new Insets(6, 4, 0, 0);
+        content.add(legend, gbc);
+
+        insuranceLabel = Theme.label(" ", Theme.BODY_BOLD, Theme.INFO);
+        gbc.insets = new Insets(12, 2, 0, 0);
+        content.add(insuranceLabel, gbc);
+
+        noteLabel = Theme.label(" ", Theme.BODY, Theme.TEXT_MUTED);
+        gbc.insets = new Insets(6, 2, 0, 0);
+        content.add(noteLabel, gbc);
+
+        analysisMessageLabel = Theme.label(" ", Theme.BODY_BOLD, Theme.WARNING);
+        content.add(analysisMessageLabel, gbc);
+
+        engineLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_DIM);
+        gbc.insets = new Insets(10, 2, 0, 0);
+        content.add(engineLabel, gbc);
+
+        card.add(content, BorderLayout.CENTER);
+        return card;
+    }
+
+    private static String actionName(Action action) {
+        return switch (action) {
+            case STAND -> "Stand";
+            case HIT -> "Hit";
+            case DOUBLE -> "Double";
+            case SPLIT -> "Split";
+            case SURRENDER -> "Surrender";
+        };
+    }
+
+    private JComponent legendDot(Color color, String text) {
+        JLabel label = Theme.label(text + "   ", Theme.SMALL, Theme.TEXT_DIM);
+        label.setIcon(new Icon() {
+            @Override
+            public void paintIcon(Component c, Graphics g, int x, int y) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                Theme.enableAntialiasing(g2);
+                g2.setColor(color);
+                g2.fillOval(x, y + 1, 8, 8);
+                g2.dispose();
             }
 
-            mainFrame.addExposedCards(text);
-            exposedCardsField.setText("");
+            @Override
+            public int getIconWidth() {
+                return 12;
+            }
+
+            @Override
+            public int getIconHeight() {
+                return 10;
+            }
         });
+        return label;
+    }
 
-        return panel;
+    // ---------------------------------------------------------------------
+    // Coluna direita: banca, resultados, sessão, cash out
+    // ---------------------------------------------------------------------
+
+    private JComponent buildBankrollCard() {
+        RoundedPanel card = Theme.card("Banca");
+        JPanel content = Theme.transparent(new GridBagLayout());
+        GridBagConstraints gbc = vertical();
+
+        JPanel top = Theme.transparent(new GridLayout(1, 2, 10, 0));
+        currentBankrollLabel = Theme.label("-", Theme.NUMBER, Theme.TEXT);
+        sessionProfitLabel = Theme.label("-", Theme.NUMBER_SMALL, Theme.TEXT);
+        top.add(stat("Banca atual", currentBankrollLabel));
+        top.add(stat("Lucro da sessão", sessionProfitLabel));
+        content.add(top, gbc);
+
+        RoundedPanel betBox = new RoundedPanel(Theme.SURFACE_ALT, Theme.BORDER, 14);
+        betBox.setLayout(new BorderLayout(0, 4));
+        betBox.setBorder(new EmptyBorder(12, 14, 12, 14));
+        JPanel betTop = Theme.transparent(new BorderLayout());
+        betTop.add(Theme.label("PRÓXIMA APOSTA", Theme.SMALL_BOLD, Theme.TEXT_MUTED), BorderLayout.WEST);
+        shouldPlayLabel = Theme.label("-", Theme.SMALL_BOLD, Theme.TEXT_MUTED);
+        betTop.add(shouldPlayLabel, BorderLayout.EAST);
+        recommendedBetLabel = Theme.label("-", Theme.HERO, Theme.GOLD);
+        betReasonLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_MUTED);
+        betBox.add(betTop, BorderLayout.NORTH);
+        betBox.add(recommendedBetLabel, BorderLayout.CENTER);
+        betBox.add(betReasonLabel, BorderLayout.SOUTH);
+        gbc.insets = new Insets(14, 0, 0, 0);
+        content.add(betBox, gbc);
+
+        betLimitsLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_DIM);
+        gbc.insets = new Insets(8, 2, 0, 0);
+        content.add(betLimitsLabel, gbc);
+
+        card.add(content, BorderLayout.CENTER);
+        return card;
+    }
+
+    private JComponent buildResultsCard() {
+        RoundedPanel card = Theme.card("Registar resultado");
+        JPanel grid = Theme.transparent(new GridLayout(0, 2, 8, 8));
+
+        grid.add(resultButton("Ganhei", FlatButton.Style.SUCCESS, WagerResultType.WIN));
+        grid.add(resultButton("Perdi", FlatButton.Style.DANGER, WagerResultType.LOSS));
+        grid.add(resultButton("Push", FlatButton.Style.NEUTRAL, WagerResultType.PUSH));
+        grid.add(resultButton("Blackjack!", FlatButton.Style.PRIMARY, WagerResultType.BLACKJACK));
+        grid.add(resultButton("Dobrei e ganhei", FlatButton.Style.SUCCESS, WagerResultType.DOUBLE_WIN));
+        grid.add(resultButton("Dobrei e perdi", FlatButton.Style.DANGER, WagerResultType.DOUBLE_LOSS));
+        grid.add(resultButton("Dobrei, push", FlatButton.Style.NEUTRAL, WagerResultType.DOUBLE_PUSH));
+
+        FlatButton split = new FlatButton("Split…", FlatButton.Style.INFO);
+        split.addActionListener(e -> showSplitDialog());
+        grid.add(split);
+
+        card.add(grid, BorderLayout.CENTER);
+
+        FlatButton newSession = new FlatButton("Nova sessão (repor banca e estatísticas)", FlatButton.Style.GHOST);
+        newSession.addActionListener(e -> mainFrame.startNewSession());
+        JPanel south = Theme.transparent(new BorderLayout());
+        south.setBorder(new EmptyBorder(12, 0, 0, 0));
+        south.add(newSession, BorderLayout.CENTER);
+        card.add(south, BorderLayout.SOUTH);
+        return card;
+    }
+
+    private FlatButton resultButton(String text, FlatButton.Style style, WagerResultType type) {
+        FlatButton button = new FlatButton(text, style);
+        button.setBorder(new EmptyBorder(10, 6, 10, 6));
+        button.addActionListener(e -> mainFrame.registerSingleSettlement(type));
+        return button;
+    }
+
+    private JComponent buildStatsCard() {
+        RoundedPanel card = Theme.card("Sessão");
+        JPanel grid = Theme.transparent(new GridLayout(0, 4, 8, 10));
+
+        roundsLabel = Theme.label("0", Theme.NUMBER_SMALL, Theme.TEXT);
+        handsLabel = Theme.label("0", Theme.NUMBER_SMALL, Theme.TEXT);
+        winsLabel = Theme.label("0", Theme.NUMBER_SMALL, Theme.POSITIVE);
+        lossesLabel = Theme.label("0", Theme.NUMBER_SMALL, Theme.NEGATIVE);
+        pushesLabel = Theme.label("0", Theme.NUMBER_SMALL, Theme.TEXT);
+        blackjacksLabel = Theme.label("0", Theme.NUMBER_SMALL, Theme.GOLD);
+        doublesLabel = Theme.label("0/0/0", Theme.NUMBER_SMALL, Theme.TEXT);
+        splitsLabel = Theme.label("0", Theme.NUMBER_SMALL, Theme.TEXT);
+
+        grid.add(stat("Rondas", roundsLabel));
+        grid.add(stat("Mãos", handsLabel));
+        grid.add(stat("Ganhas", winsLabel));
+        grid.add(stat("Perdidas", lossesLabel));
+        grid.add(stat("Push", pushesLabel));
+        grid.add(stat("BJ", blackjacksLabel));
+        grid.add(stat("Doubles", doublesLabel));
+        doublesLabel.setToolTipText("Doubles ganhos / perdidos / empatados");
+        grid.add(stat("Splits", splitsLabel));
+
+        card.add(grid, BorderLayout.CENTER);
+        return card;
+    }
+
+    private JComponent buildCashOutCard() {
+        cashOutCard = Theme.card("Cash out");
+        JPanel content = Theme.transparent(new GridBagLayout());
+        GridBagConstraints gbc = vertical();
+
+        JPanel row = Theme.transparent(new BorderLayout(8, 0));
+        cashOutOfferField = Theme.textField("", 6);
+        cashOutOfferField.addActionListener(e -> mainFrame.setCashOutOffer(cashOutOfferField.getText()));
+        row.add(labeled("Oferta do casino (€)", null, cashOutOfferField), BorderLayout.CENTER);
+        FlatButton evaluate = new FlatButton("Avaliar", FlatButton.Style.NEUTRAL);
+        evaluate.addActionListener(e -> mainFrame.setCashOutOffer(cashOutOfferField.getText()));
+        JPanel wrap = Theme.transparent(new BorderLayout());
+        wrap.add(evaluate, BorderLayout.SOUTH);
+        row.add(wrap, BorderLayout.EAST);
+        content.add(row, gbc);
+
+        cashOutOfferLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_MUTED);
+        cashOutContinuationLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_MUTED);
+        cashOutRecommendationLabel = Theme.label(" ", Theme.BODY_BOLD, Theme.TEXT);
+        gbc.insets = new Insets(10, 2, 0, 0);
+        content.add(cashOutOfferLabel, gbc);
+        gbc.insets = new Insets(2, 2, 0, 0);
+        content.add(cashOutContinuationLabel, gbc);
+        gbc.insets = new Insets(6, 2, 0, 0);
+        content.add(cashOutRecommendationLabel, gbc);
+
+        cashOutCard.add(content, BorderLayout.CENTER);
+        cashOutCard.setVisible(false);
+        return cashOutCard;
     }
 
     /*
-     * "Manual Summary": contagem manual (Hi-Lo) e edge estimado
-     * quando o modo é "Approx shoe from count".
-     */
-    private JPanel buildSummaryPanel() {
-        JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        panel.setBorder(new TitledBorder("Manual Summary"));
-
-        runningCountLabel = new JLabel("Running: 0");
-        trueCountLabel = new JLabel("TC: 0.00");
-        playerEdgeLabel = new JLabel("Player Edge: 0.00%");
-        winLabel = new JLabel("W: 0.0%");
-        pushLabel = new JLabel("P: 0.0%");
-        loseLabel = new JLabel("L: 0.0%");
-
-        panel.add(runningCountLabel);
-        panel.add(Box.createHorizontalStrut(12));
-        panel.add(trueCountLabel);
-        panel.add(Box.createHorizontalStrut(12));
-        panel.add(playerEdgeLabel);
-        panel.add(Box.createHorizontalStrut(12));
-        panel.add(winLabel);
-        panel.add(Box.createHorizontalStrut(12));
-        panel.add(pushLabel);
-        panel.add(Box.createHorizontalStrut(12));
-        panel.add(loseLabel);
-
-        return panel;
-    }
-
-    /*
-     * "Exact Shoe State": edge exato, TC exato e decks restantes
-     * calculados a partir de todas as cartas conhecidas (modo Exact composition).
-     */
-    private JPanel buildKnownExactStatePanel() {
-        JPanel panel = new JPanel(new GridLayout(1, 3, 10, 10));
-        panel.setBorder(new TitledBorder("Exact Shoe State"));
-
-        knownPlayerEdgeLabel = centerLabel("Player Edge: -");
-        knownTrueCountLabel = centerLabel("Known TC: -");
-        knownDecksRemainingLabel = centerLabel("Decks Remaining: -");
-
-        panel.add(wrapCard(knownPlayerEdgeLabel));
-        panel.add(wrapCard(knownTrueCountLabel));
-        panel.add(wrapCard(knownDecksRemainingLabel));
-
-        return panel;
-    }
-
-    /*
-     * "Next Hand Outlook": estimativa de W/P/L para a PRÓXIMA mão
-     * (ainda não a mão atual em análise).
-     */
-    private JPanel buildNextHandOutlookPanel() {
-        JPanel panel = new JPanel(new GridLayout(1, 3, 10, 10));
-        panel.setBorder(new TitledBorder("Next Hand Outlook"));
-
-        nextWinLabel = centerLabel("Next W: -");
-        nextPushLabel = centerLabel("Next P: -");
-        nextLoseLabel = centerLabel("Next L: -");
-
-        panel.add(wrapCard(nextWinLabel));
-        panel.add(wrapCard(nextPushLabel));
-        panel.add(wrapCard(nextLoseLabel));
-
-        return panel;
-    }
-
-    /*
-     * "Analysis": resultado da análise da mão atual (Best/Best EV/Engine
-     * + EV de cada ação) e, por baixo, o painel de Cash Out.
-     */
-    private JPanel buildAnalysisPanel() {
-        JPanel panel = new JPanel(new BorderLayout());
-        panel.setBorder(new TitledBorder("Analysis"));
-
-        JPanel top = new JPanel(new GridLayout(6, 1));
-        bestActionLabel = centerLabel("Best: -");
-        bestEvLabel = centerLabel("Best EV: -");
-        engineLabel = centerLabel("Engine: -");
-        chartLabel = new JLabel("Tabela: -", SwingConstants.CENTER);
-        insuranceLabel = new JLabel(" ", SwingConstants.CENTER);
-        noteLabel = new JLabel(" ", SwingConstants.CENTER);
-        noteLabel.setForeground(Color.DARK_GRAY);
-
-        top.add(bestActionLabel);
-        top.add(bestEvLabel);
-        top.add(engineLabel);
-        top.add(chartLabel);
-        top.add(insuranceLabel);
-        top.add(noteLabel);
-
-        JPanel actionsPanel = new JPanel(new GridLayout(2, 3, 12, 8));
-        standLabel = new JLabel("Stand: -");
-        hitLabel = new JLabel("Hit: -");
-        doubleLabel = new JLabel("Double: -");
-        splitLabel = new JLabel("Split: -");
-        surrenderLabel = new JLabel("Surrender: -");
-
-        actionsPanel.add(standLabel);
-        actionsPanel.add(hitLabel);
-        actionsPanel.add(doubleLabel);
-        actionsPanel.add(splitLabel);
-        actionsPanel.add(surrenderLabel);
-        actionsPanel.add(new JLabel(""));
-
-        JPanel cashOutPanel = buildCashOutPanel();
-
-        analysisMessageLabel = new JLabel(" ");
-        analysisMessageLabel.setHorizontalAlignment(SwingConstants.CENTER);
-        analysisMessageLabel.setForeground(new Color(180, 40, 40));
-
-        // Cash Out fica por cima da mensagem de erro/aviso da análise
-        JPanel bottomPanel = new JPanel(new BorderLayout());
-        bottomPanel.add(cashOutPanel, BorderLayout.NORTH);
-        bottomPanel.add(analysisMessageLabel, BorderLayout.SOUTH);
-
-        panel.add(top, BorderLayout.NORTH);
-        panel.add(actionsPanel, BorderLayout.CENTER);
-        panel.add(bottomPanel, BorderLayout.SOUTH);
-
-        return panel;
-    }
-
-    /*
-     * Painel de Cash Out:
-     * - checkbox "Cash Out disponível" liga/desliga a funcionalidade
-     *   (alguns casinos não têm esta opção)
-     * - campo de texto para o valor (€) que o casino oferece nesse momento
-     * - botão "Evaluate Cash Out" envia o valor ao MainFrame, que compara
-     *   com o valor esperado de continuar a jogar a mão
-     * - as 3 labels mostram: a oferta, o valor esperado de continuar,
-     *   e a recomendação final (aceitar ou continuar)
-     */
-    private JPanel buildCashOutPanel() {
-        JPanel panel = new JPanel(new GridBagLayout());
-        panel.setBorder(new TitledBorder("Cash Out"));
-
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(4, 6, 4, 6);
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-
-        cashOutEnabledCheckBox = new JCheckBox("Cash Out disponível neste casino", false);
-
-        cashOutOfferField = new JTextField(8);
-        evaluateCashOutButton = new JButton("Evaluate Cash Out");
-
-        cashOutOfferLabel = centerLabel("Offer: -");
-        cashOutContinuationLabel = centerLabel("Continuar (valor esperado): -");
-        cashOutRecommendationLabel = centerLabel("Recomendação: -");
-        cashOutRecommendationLabel.setFont(cashOutRecommendationLabel.getFont().deriveFont(Font.BOLD, 16f));
-
-        // Linha 0: checkbox a ocupar as 3 colunas
-        gbc.gridx = 0;
-        gbc.gridy = 0;
-        gbc.gridwidth = 3;
-        panel.add(cashOutEnabledCheckBox, gbc);
-
-        // Linha 1: label + campo + botão
-        gbc.gridwidth = 1;
-        gbc.gridy = 1;
-
-        gbc.gridx = 0;
-        panel.add(new JLabel("Cash out offer (€):"), gbc);
-
-        gbc.gridx = 1;
-        panel.add(cashOutOfferField, gbc);
-
-        gbc.gridx = 2;
-        panel.add(evaluateCashOutButton, gbc);
-
-        // Linha 2: resultado (offer / valor esperado / recomendação)
-        JPanel resultRow = new JPanel(new GridLayout(1, 3, 10, 4));
-        resultRow.add(cashOutOfferLabel);
-        resultRow.add(cashOutContinuationLabel);
-        resultRow.add(cashOutRecommendationLabel);
-
-        gbc.gridx = 0;
-        gbc.gridy = 2;
-        gbc.gridwidth = 3;
-        panel.add(resultRow, gbc);
-
-        // Ao (des)ligar o checkbox, ativa/desativa os controlos e avisa o MainFrame
-        cashOutEnabledCheckBox.addActionListener(e -> {
-            boolean enabled = cashOutEnabledCheckBox.isSelected();
-            setCashOutControlsEnabled(enabled);
-            mainFrame.setCashOutEnabled(enabled);
-        });
-
-        evaluateCashOutButton.addActionListener(e ->
-                mainFrame.setCashOutOffer(cashOutOfferField.getText()));
-
-        // Por defeito começa desligado (nem todos os casinos têm cash out)
-        setCashOutControlsEnabled(false);
-
-        return panel;
-    }
-
-    /*
-     * Ativa/desativa visualmente os controlos de cash out.
-     * Quando desativa, limpa também o campo e os resultados já mostrados,
-     * para não ficar informação "presa" de um casino diferente.
-     */
-    private void setCashOutControlsEnabled(boolean enabled) {
-        cashOutOfferField.setEnabled(enabled);
-        evaluateCashOutButton.setEnabled(enabled);
-
-        if (!enabled) {
-            cashOutOfferField.setText("");
-            clearCashOutEvaluation();
-        }
-    }
-
-    /*
-     * "Bankroll / Session": configuração da banca (min/max bet, chip step,
-     * edge mínima, cap da banca), botões para registar resultados de mãos,
-     * e estatísticas acumuladas da sessão.
-     */
-    private JPanel buildBankrollPanel() {
-        JPanel root = new JPanel(new BorderLayout());
-        root.setBorder(new TitledBorder("Bankroll / Session"));
-
-        JPanel configPanel = new JPanel(new GridBagLayout());
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(4, 6, 4, 6);
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-
-        bankrollInitialField = new JTextField("50", 6);
-        minBetField = new JTextField("1", 6);
-        maxBetField = new JTextField("2500", 6);
-        chipStepField = new JTextField("0.20", 6);
-        minEdgeField = new JTextField("0.50", 6);
-        bankrollCapPercentField = new JTextField("4", 6);
-
-        applySessionConfigButton = new JButton("Apply Config");
-        newSettingButton = new JButton("New Setting");
-
-        winResultButton = new JButton("Ganhei");
-        lossResultButton = new JButton("Perdi");
-        pushResultButton = new JButton("Push");
-        blackjackResultButton = new JButton("Blackjack");
-        doubleWinButton = new JButton("Dobrei e ganhei");
-        doubleLossButton = new JButton("Dobrei e perdi");
-        doublePushButton = new JButton("Dobrei e push");
-        splitCustomButton = new JButton("Split / custom");
-
-        int row = 0;
-
-        gbc.gridx = 0; gbc.gridy = row;
-        configPanel.add(new JLabel("Banca inicial:"), gbc);
-        gbc.gridx = 1;
-        configPanel.add(bankrollInitialField, gbc);
-
-        gbc.gridx = 2;
-        configPanel.add(new JLabel("Aposta mínima:"), gbc);
-        gbc.gridx = 3;
-        configPanel.add(minBetField, gbc);
-
-        gbc.gridx = 4;
-        configPanel.add(new JLabel("Aposta máxima:"), gbc);
-        gbc.gridx = 5;
-        configPanel.add(maxBetField, gbc);
-
-        row++;
-        gbc.gridx = 0; gbc.gridy = row;
-        configPanel.add(new JLabel("Ficha / step:"), gbc);
-        gbc.gridx = 1;
-        configPanel.add(chipStepField, gbc);
-
-        gbc.gridx = 2;
-        configPanel.add(new JLabel("Edge mínima %:"), gbc);
-        gbc.gridx = 3;
-        configPanel.add(minEdgeField, gbc);
-
-        gbc.gridx = 4;
-        configPanel.add(new JLabel("Cap banca %:"), gbc);
-        gbc.gridx = 5;
-        configPanel.add(bankrollCapPercentField, gbc);
-
-        row++;
-        gbc.gridx = 0; gbc.gridy = row;
-        configPanel.add(applySessionConfigButton, gbc);
-
-        gbc.gridx = 1;
-        configPanel.add(newSettingButton, gbc);
-
-        gbc.gridx = 2;
-        configPanel.add(winResultButton, gbc);
-
-        gbc.gridx = 3;
-        configPanel.add(lossResultButton, gbc);
-
-        gbc.gridx = 4;
-        configPanel.add(pushResultButton, gbc);
-
-        gbc.gridx = 5;
-        configPanel.add(blackjackResultButton, gbc);
-
-        row++;
-        gbc.gridx = 2; gbc.gridy = row;
-        configPanel.add(doubleWinButton, gbc);
-
-        gbc.gridx = 3;
-        configPanel.add(doubleLossButton, gbc);
-
-        gbc.gridx = 4;
-        configPanel.add(doublePushButton, gbc);
-
-        gbc.gridx = 5;
-        configPanel.add(splitCustomButton, gbc);
-
-        JPanel statsPanel = new JPanel(new GridLayout(5, 3, 10, 8));
-
-        sessionCurrentEdgeLabel = new JLabel("Edge atual: -");
-        currentBankrollLabel = new JLabel("Banca atual: -");
-        sessionProfitLabel = new JLabel("Lucro: -");
-
-        roundsResolvedLabel = new JLabel("Rounds: 0");
-        handsResolvedLabel = new JLabel("Hands: 0");
-        sessionWinsLabel = new JLabel("Wins: 0");
-
-        sessionLossesLabel = new JLabel("Losses: 0");
-        sessionPushesLabel = new JLabel("Pushes: 0");
-        sessionBlackjacksLabel = new JLabel("Blackjacks: 0");
-
-        sessionDoubleWinsLabel = new JLabel("Double wins: 0");
-        sessionDoubleLossesLabel = new JLabel("Double losses: 0");
-        sessionDoublePushesLabel = new JLabel("Double pushes: 0");
-
-        sessionSplitRoundsLabel = new JLabel("Split rounds: 0");
-        shouldPlayLabel = new JLabel("Jogar? -");
-        recommendedBetLabel = new JLabel("Próxima aposta: -");
-
-        betReasonLabel = new JLabel("Motivo: -");
-
-        statsPanel.add(sessionCurrentEdgeLabel);
-        statsPanel.add(currentBankrollLabel);
-        statsPanel.add(sessionProfitLabel);
-
-        statsPanel.add(roundsResolvedLabel);
-        statsPanel.add(handsResolvedLabel);
-        statsPanel.add(sessionWinsLabel);
-
-        statsPanel.add(sessionLossesLabel);
-        statsPanel.add(sessionPushesLabel);
-        statsPanel.add(sessionBlackjacksLabel);
-
-        statsPanel.add(sessionDoubleWinsLabel);
-        statsPanel.add(sessionDoubleLossesLabel);
-        statsPanel.add(sessionDoublePushesLabel);
-
-        statsPanel.add(sessionSplitRoundsLabel);
-        statsPanel.add(shouldPlayLabel);
-        statsPanel.add(recommendedBetLabel);
-
-        JPanel bottomReasonPanel = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        bottomReasonPanel.add(betReasonLabel);
-
-        root.add(configPanel, BorderLayout.NORTH);
-        root.add(statsPanel, BorderLayout.CENTER);
-        root.add(bottomReasonPanel, BorderLayout.SOUTH);
-
-        applySessionConfigButton.addActionListener(e -> applySessionConfigFromFields());
-        newSettingButton.addActionListener(e -> startNewSettingFromFields());
-
-        winResultButton.addActionListener(e -> mainFrame.registerSingleSettlement(WagerResultType.WIN));
-        lossResultButton.addActionListener(e -> mainFrame.registerSingleSettlement(WagerResultType.LOSS));
-        pushResultButton.addActionListener(e -> mainFrame.registerSingleSettlement(WagerResultType.PUSH));
-        blackjackResultButton.addActionListener(e -> mainFrame.registerSingleSettlement(WagerResultType.BLACKJACK));
-        doubleWinButton.addActionListener(e -> mainFrame.registerSingleSettlement(WagerResultType.DOUBLE_WIN));
-        doubleLossButton.addActionListener(e -> mainFrame.registerSingleSettlement(WagerResultType.DOUBLE_LOSS));
-        doublePushButton.addActionListener(e -> mainFrame.registerSingleSettlement(WagerResultType.DOUBLE_PUSH));
-        splitCustomButton.addActionListener(e -> showSplitDialog());
-
-        return root;
-    }
-
-    /*
-     * Diálogo modal para resolver uma mão de split: pede o resultado
-     * de cada uma das 2 mãos resultantes.
+     * Diálogo para resolver uma mão de split: resultado de cada uma das 2 mãos.
      */
     private void showSplitDialog() {
         JComboBox<WagerResultType> hand1Combo = new JComboBox<>(WagerResultType.values());
         JComboBox<WagerResultType> hand2Combo = new JComboBox<>(WagerResultType.values());
 
-        JPanel panel = new JPanel(new GridLayout(3, 2, 8, 8));
-        panel.add(new JLabel("Mão split 1:"));
+        JPanel panel = new JPanel(new GridLayout(0, 2, 8, 8));
+        panel.setBackground(Theme.SURFACE);
+        panel.add(Theme.label("Mão 1:", Theme.BODY_BOLD, Theme.TEXT));
         panel.add(hand1Combo);
-        panel.add(new JLabel("Mão split 2:"));
+        panel.add(Theme.label("Mão 2:", Theme.BODY_BOLD, Theme.TEXT));
         panel.add(hand2Combo);
-        panel.add(new JLabel("Se 21 após split não pagar 3:2, usa Win em vez de Blackjack."));
-        panel.add(new JLabel(""));
+
+        JPanel wrapper = new JPanel(new BorderLayout(0, 10));
+        wrapper.setBackground(Theme.SURFACE);
+        wrapper.add(panel, BorderLayout.CENTER);
+        wrapper.add(Theme.label("21 depois de split paga 1:1: usa Win, não Blackjack.", Theme.SMALL, Theme.TEXT_MUTED),
+                BorderLayout.SOUTH);
 
         int result = JOptionPane.showConfirmDialog(
-                this,
-                panel,
-                "Resolver Split / Custom",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.PLAIN_MESSAGE
-        );
+                this, wrapper, "Resultado do split", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
 
         if (result == JOptionPane.OK_OPTION) {
             WagerResultType first = (WagerResultType) hand1Combo.getSelectedItem();
             WagerResultType second = (WagerResultType) hand2Combo.getSelectedItem();
-
             if (first != null && second != null) {
                 mainFrame.registerSplitSettlement(first, second);
             }
         }
     }
 
-    private void applySessionConfigFromFields() {
-        try {
-            double initialBankroll = parseField(bankrollInitialField);
-            double minBet = parseField(minBetField);
-            double maxBet = parseField(maxBetField);
-            double chipStep = parseField(chipStepField);
-            double minEdge = parseField(minEdgeField);
-            double capPercent = parseField(bankrollCapPercentField) / 100.0;
+    // ---------------------------------------------------------------------
+    // Pequenos helpers de layout
+    // ---------------------------------------------------------------------
 
-            mainFrame.applySessionConfig(
-                    initialBankroll,
-                    minBet,
-                    maxBet,
-                    chipStep,
-                    minEdge,
-                    capPercent
-            );
-        } catch (Exception ex) {
-            JOptionPane.showMessageDialog(
-                    this,
-                    "Erro a ler configuração da sessão: " + ex.getMessage(),
-                    "Erro",
-                    JOptionPane.ERROR_MESSAGE
-            );
-        }
+    private static GridBagConstraints vertical() {
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.gridx = 0;
+        gbc.gridy = GridBagConstraints.RELATIVE;
+        gbc.weightx = 1.0;
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+        gbc.anchor = GridBagConstraints.NORTHWEST;
+        return gbc;
     }
 
-    private void startNewSettingFromFields() {
-        try {
-            double initialBankroll = parseField(bankrollInitialField);
-            double minBet = parseField(minBetField);
-            double maxBet = parseField(maxBetField);
-            double chipStep = parseField(chipStepField);
-            double minEdge = parseField(minEdgeField);
-            double capPercent = parseField(bankrollCapPercentField) / 100.0;
-
-            mainFrame.startNewSetting(
-                    initialBankroll,
-                    minBet,
-                    maxBet,
-                    chipStep,
-                    minEdge,
-                    capPercent
-            );
-        } catch (Exception ex) {
-            JOptionPane.showMessageDialog(
-                    this,
-                    "Erro a ler configuração da sessão: " + ex.getMessage(),
-                    "Erro",
-                    JOptionPane.ERROR_MESSAGE
-            );
+    private static JPanel stack(JComponent... components) {
+        JPanel panel = Theme.transparent(new GridBagLayout());
+        GridBagConstraints gbc = vertical();
+        for (int i = 0; i < components.length; i++) {
+            gbc.insets = new Insets(i == 0 ? 0 : 18, 0, 0, 0);
+            panel.add(components[i], gbc);
         }
-    }
-
-    private double parseField(JTextField field) {
-        return Double.parseDouble(field.getText().trim().replace(",", "."));
+        gbc.weighty = 1.0;
+        gbc.insets = new Insets(0, 0, 0, 0);
+        panel.add(Box.createVerticalGlue(), gbc);
+        return panel;
     }
 
     /*
-     * Sincroniza os controlos do topo com o estado atual do MainFrame
-     * (usado ao arrancar a app e após alterações vindas de fora, ex.: reset).
-     * syncingControls evita que isto dispare os próprios listeners.
+     * Coluna de largura fixa; a altura acompanha o conteúdo
+     * (ex.: quando o cartão de cash out aparece).
      */
-    public void syncTopControls(CalculationMode mode,
-                                double decksRemaining,
-                                Rules rules) {
+    private static JComponent fixedWidth(JComponent component, int width) {
+        JPanel wrap = new JPanel(new BorderLayout()) {
+            @Override
+            public Dimension getPreferredSize() {
+                return new Dimension(width, component.getPreferredSize().height);
+            }
+
+            @Override
+            public Dimension getMinimumSize() {
+                return new Dimension(width, component.getMinimumSize().height);
+            }
+        };
+        wrap.setOpaque(false);
+        wrap.add(component, BorderLayout.CENTER);
+        return wrap;
+    }
+
+    private static JComponent tile(String caption, JLabel value) {
+        RoundedPanel tile = new RoundedPanel(Theme.INPUT, Theme.BORDER, 14);
+        tile.setLayout(new BorderLayout(0, 2));
+        tile.setBorder(new EmptyBorder(10, 14, 10, 14));
+        tile.add(Theme.label(caption.toUpperCase(), Theme.SMALL_BOLD, Theme.TEXT_MUTED), BorderLayout.NORTH);
+        tile.add(value, BorderLayout.CENTER);
+        return tile;
+    }
+
+    private static JComponent stat(String caption, JLabel value) {
+        JPanel panel = Theme.transparent(new BorderLayout(0, 2));
+        panel.add(Theme.label(caption, Theme.SMALL, Theme.TEXT_MUTED), BorderLayout.NORTH);
+        panel.add(value, BorderLayout.CENTER);
+        return panel;
+    }
+
+    private static JComponent labeled(String caption, String hint, JComponent field) {
+        JPanel panel = Theme.transparent(new BorderLayout(0, 4));
+        JPanel captions = Theme.transparent(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        captions.add(Theme.label(caption, Theme.SMALL_BOLD, Theme.TEXT_MUTED));
+        if (hint != null) {
+            captions.add(Theme.label("   " + hint, Theme.SMALL, Theme.TEXT_DIM));
+        }
+        panel.add(captions, BorderLayout.NORTH);
+        panel.add(field, BorderLayout.CENTER);
+        return panel;
+    }
+
+    // ---------------------------------------------------------------------
+    // API usada pelo MainFrame
+    // ---------------------------------------------------------------------
+
+    /*
+     * Sincroniza modo de contagem e baralhos restantes com o estado do MainFrame,
+     * sem disparar os listeners.
+     */
+    public void syncTopControls(CalculationMode mode, double decksRemaining, Rules rules) {
         syncingControls = true;
         try {
-            modeCombo.setSelectedIndex(mode == CalculationMode.EXACT_COMPOSITION ? 1 : 0);
-            totalDecksSpinner.setValue(rules.getNumberOfDecks());
-            decksRemainingSpinner.setValue(decksRemaining);
-            soft17Combo.setSelectedItem(rules.isDealerHitsSoft17() ? "H17" : "S17");
-            surrenderCheckBox.setSelected(rules.isSurrenderAllowed());
-            dasCheckBox.setSelected(rules.isDoubleAfterSplitAllowed());
-
-            int payoutIndex = 0;
-            for (int i = 0; i < PAYOUT_VALUES.length; i++) {
-                if (Math.abs(PAYOUT_VALUES[i] - rules.getBlackjackPayout()) < 1e-9) {
-                    payoutIndex = i;
-                }
-            }
-            payoutCombo.setSelectedIndex(payoutIndex);
-            holeCardCombo.setSelectedItem(rules.getHoleCardRule());
-            doubleRuleCombo.setSelectedItem(rules.getDoubleRule());
-            maxSplitHandsCombo.setSelectedIndex(Math.max(0, Math.min(2, rules.getMaxSplitHands() - 2)));
-            resplitAcesCheckBox.setSelected(rules.isResplitAcesAllowed());
-            hitSplitAcesCheckBox.setSelected(rules.isHitSplitAcesAllowed());
-            surrenderVsAceCheckBox.setSelected(rules.isSurrenderVsAceAllowed());
+            modeControl.setSelected(mode);
+            SpinnerNumberModel model = (SpinnerNumberModel) decksRemainingSpinner.getModel();
+            model.setMaximum((double) rules.getNumberOfDecks());
+            decksRemainingSpinner.setValue(Math.min(decksRemaining, rules.getNumberOfDecks()));
+            applyModeVisibility(mode);
+            updateRulesSummary(rules);
         } finally {
             syncingControls = false;
         }
+    }
+
+    private void applyModeVisibility(CalculationMode mode) {
+        boolean exact = mode == CalculationMode.EXACT_COMPOSITION;
+        plusButton.setEnabled(!exact);
+        minusButton.setEnabled(!exact);
+        decksRemainingSpinner.setVisible(!exact);
+        exactDecksLabel.setVisible(exact);
+        countHintLabel.setText(exact
+                ? "Conta pelas cartas que escreves na mesa."
+                : "+1 nas cartas 2–6 · −1 nos 10, figuras e ases");
+        exposedCardsField.setEnabled(exact);
+        decksRemainingRow.revalidate();
     }
 
     public void syncCurrentHandInputs(String playerHand, String dealerCard) {
@@ -949,6 +767,15 @@ public class CountPanel extends JPanel {
         exposedCardsField.setText("");
     }
 
+    public void syncCashOutEnabled(boolean enabled) {
+        cashOutCard.setVisible(enabled);
+        if (!enabled) {
+            cashOutOfferField.setText("");
+            clearCashOutEvaluation();
+        }
+        revalidate();
+    }
+
     /*
      * Valores null mostram "-" (ex.: enquanto a vantagem ainda está a ser calculada).
      * Probabilidades em fração (0..1); edge em %.
@@ -959,269 +786,193 @@ public class CountPanel extends JPanel {
                                   Double winProbability,
                                   Double pushProbability,
                                   Double loseProbability) {
-        runningCountLabel.setText("Running: " + runningCount);
-        trueCountLabel.setText("TC: " + format2(trueCount));
-        playerEdgeLabel.setText("Player Edge: " + (playerEdgePercent == null ? "-" : formatPercent(playerEdgePercent)));
-        winLabel.setText("W: " + (winProbability == null ? "-" : formatProbabilityPercent(winProbability)));
-        pushLabel.setText("P: " + (pushProbability == null ? "-" : formatProbabilityPercent(pushProbability)));
-        loseLabel.setText("L: " + (loseProbability == null ? "-" : formatProbabilityPercent(loseProbability)));
+        runningCountLabel.setText(String.format(Locale.US, "%+d", runningCount).replace("+0", "0"));
+        runningCountLabel.setForeground(Theme.colorForSigned(runningCount));
+        trueCountLabel.setText(String.format(Locale.US, "%+.2f", trueCount).replace("+0.00", "0.00"));
+        trueCountLabel.setForeground(Theme.colorForSigned(trueCount));
+
+        if (playerEdgePercent != null) {
+            setEdge(playerEdgePercent);
+        }
     }
 
-    public void updateKnownExactState(Double playerEdgePercent,
-                                      double trueCount,
-                                      double decksRemaining) {
-        knownPlayerEdgeLabel.setText("Player Edge: " + (playerEdgePercent == null ? "-" : formatPercent(playerEdgePercent)));
-        knownTrueCountLabel.setText("Known TC: " + format2(trueCount));
-        knownDecksRemainingLabel.setText("Decks Remaining: " + format2(decksRemaining));
+    public void updateKnownExactState(Double playerEdgePercent, double trueCount, double decksRemaining) {
+        exactDecksLabel.setText(String.format(Locale.US, "%.2f", decksRemaining));
+        if (playerEdgePercent != null) {
+            setEdge(playerEdgePercent);
+        }
     }
 
     public void clearKnownExactState() {
-        knownPlayerEdgeLabel.setText("Player Edge: -");
-        knownTrueCountLabel.setText("Known TC: -");
-        knownDecksRemainingLabel.setText("Decks Remaining: -");
+        exactDecksLabel.setText("-");
+    }
+
+    private void setEdge(double edgePercent) {
+        playerEdgeLabel.setText(String.format(Locale.US, "%+.2f%%", edgePercent));
+        playerEdgeLabel.setForeground(Theme.colorForSigned(edgePercent));
     }
 
     public void updateNextHandOutlook(double win, double push, double lose) {
-        nextWinLabel.setText("Next W: " + formatProbabilityPercent(win));
-        nextPushLabel.setText("Next P: " + formatProbabilityPercent(push));
-        nextLoseLabel.setText("Next L: " + formatProbabilityPercent(lose));
+        outlookBar.setValue(win - lose, win, push, lose, false);
+        outlookDetailLabel.setText(String.format(Locale.US,
+                "Ganha %.1f%%  ·  Empata %.1f%%  ·  Perde %.1f%%", win * 100, push * 100, lose * 100));
     }
 
     public void clearNextHandOutlook() {
-        nextWinLabel.setText("Next W: -");
-        nextPushLabel.setText("Next P: -");
-        nextLoseLabel.setText("Next L: -");
+        outlookBar.clear();
+        outlookDetailLabel.setText(" ");
+        playerEdgeLabel.setText("-");
+        playerEdgeLabel.setForeground(Theme.TEXT);
     }
 
     public void clearAnalysis(String message) {
-        bestActionLabel.setText("Best: -");
-        bestEvLabel.setText("Best EV: -");
-        engineLabel.setText("Engine: -");
-
-        standLabel.setText("Stand: -");
-        hitLabel.setText("Hit: -");
-        doubleLabel.setText("Double: -");
-        splitLabel.setText("Split: -");
-        surrenderLabel.setText("Surrender: -");
-        chartLabel.setText("Tabela: -");
+        bestActionLabel.setText("—");
+        bestEvLabel.setText(" ");
+        chartLabel.setText(" ");
         insuranceLabel.setText(" ");
         noteLabel.setText(" ");
-
-        analysisMessageLabel.setText(message);
+        engineLabel.setText(" ");
+        for (EvBar bar : actionBars.values()) {
+            bar.clear();
+        }
+        analysisMessageLabel.setForeground(Theme.TEXT_MUTED);
+        analysisMessageLabel.setText(message == null ? " " : message);
     }
 
-    /*
-     * Mostrado enquanto a thread de cálculo trabalha.
-     */
     public void showCalculating() {
         noteLabel.setText("A calcular…");
         analysisMessageLabel.setText(" ");
     }
 
-    /*
-     * Preenche a secção Analysis com o resultado devolvido pelo motor.
-     */
     public void updateAnalysis(HandAnalysisResult result) {
         if (result == null) {
             clearAnalysis("Sem análise disponível.");
             return;
         }
 
-        bestActionLabel.setText("Best: " + safe(result.getBestAction()));
-        bestEvLabel.setText("Best EV: " + formatOutcome(result.getBestOutcome()));
-        engineLabel.setText("Engine: " + safe(result.getEngineDescription()));
+        Action best = result.getBestAction();
+        bestActionLabel.setText(best == null ? "—" : actionName(best).toUpperCase());
 
-        for (Action action : Action.values()) {
-            String value = formatOutcome(result.getOutcomes().get(action));
-            switch (action) {
-                case STAND -> standLabel.setText("Stand: " + value);
-                case HIT -> hitLabel.setText("Hit: " + value);
-                case DOUBLE -> doubleLabel.setText("Double: " + value);
-                case SPLIT -> splitLabel.setText("Split: " + value);
-                case SURRENDER -> surrenderLabel.setText("Surrender: " + value);
+        ActionOutcome bestOutcome = result.getBestOutcome();
+        if (bestOutcome != null && bestOutcome.isLegal()) {
+            bestEvLabel.setText(String.format(Locale.US, "EV %+.3f", bestOutcome.getEv()));
+            bestEvLabel.setForeground(Theme.colorForSigned(bestOutcome.getEv()));
+        } else {
+            bestEvLabel.setText(" ");
+        }
+
+        for (Map.Entry<Action, EvBar> entry : actionBars.entrySet()) {
+            ActionOutcome outcome = result.getOutcomes().get(entry.getKey());
+            EvBar bar = entry.getValue();
+            if (outcome == null) {
+                bar.clear();
+            } else if (!outcome.isLegal()) {
+                bar.setIllegal();
+            } else {
+                bar.setValue(outcome.getEv(),
+                        outcome.getWinProbability(),
+                        outcome.getPushProbability(),
+                        outcome.getLoseProbability(),
+                        entry.getKey() == best);
             }
         }
 
-        chartLabel.setText("Tabela: " + (result.getChartDescription() == null ? "-" : result.getChartDescription()));
+        String chart = result.getChartDescription();
+        chartLabel.setText(chart == null ? " " : "Tabela de estratégia: " + chart);
 
         if (result.hasInsurance()) {
             double ev = result.getInsuranceEv();
-            insuranceLabel.setText(String.format(
-                    Locale.US,
-                    "Seguro: P(10 na hole card) %.1f%% | EV %+.3f por unidade de seguro → %s",
+            insuranceLabel.setText(String.format(Locale.US,
+                    "Seguro: %s  (10 na hole card %.1f%%, EV %+.3f)",
+                    ev > 0 ? "TOMAR" : "não tomar",
                     result.getInsuranceTenProbability() * 100.0,
-                    ev,
-                    ev > 0 ? "TOMAR" : "não tomar"
-            ));
+                    ev));
+            insuranceLabel.setForeground(ev > 0 ? Theme.POSITIVE : Theme.INFO);
         } else {
             insuranceLabel.setText(" ");
         }
 
         String note = result.getNote();
         noteLabel.setText(note == null || note.isBlank() ? " " : note);
+        engineLabel.setText(result.getEngineDescription() == null ? " " : "Motor: " + result.getEngineDescription());
         analysisMessageLabel.setText(" ");
     }
 
     public void showAnalysisError(String message) {
         noteLabel.setText(" ");
-        analysisMessageLabel.setText("Erro: " + message);
+        analysisMessageLabel.setForeground(Theme.NEGATIVE);
+        analysisMessageLabel.setText("⚠  " + message);
     }
 
-    /*
-     * Mostra o resultado da avaliação de cash out:
-     * - offer: valor que o casino ofereceu
-     * - continuationValue: valor esperado (em €) de continuar a jogar a mão,
-     *   calculado pelo MainFrame a partir do Best EV
-     * - shouldCashOut: true se compensar aceitar a oferta
-     *
-     * A cor da recomendação ajuda a ver de imediato: vermelho = aceitar
-     * cash out (o casino está a oferecer mais do que vale continuar),
-     * verde = continuar a jogar.
-     */
     public void updateCashOutEvaluation(double offer, double continuationValue, boolean shouldCashOut) {
-        cashOutOfferLabel.setText("Offer: " + formatMoney(offer));
-        cashOutContinuationLabel.setText("Continuar (valor esperado): " + formatMoney(continuationValue));
-        cashOutRecommendationLabel.setText(shouldCashOut
-                ? "Recomendação: ACEITAR CASH OUT"
-                : "Recomendação: CONTINUAR A JOGAR");
-        cashOutRecommendationLabel.setForeground(shouldCashOut
-                ? new Color(180, 40, 40)   // vermelho: aceitar
-                : new Color(30, 120, 30)); // verde: continuar
+        cashOutOfferLabel.setText("Oferta: " + formatMoney(offer));
+        cashOutContinuationLabel.setText("Valor esperado de continuar: " + formatMoney(continuationValue));
+        cashOutRecommendationLabel.setText(shouldCashOut ? "ACEITAR o cash out" : "CONTINUAR a jogar");
+        cashOutRecommendationLabel.setForeground(shouldCashOut ? Theme.WARNING : Theme.POSITIVE);
     }
 
-    /*
-     * Repõe os labels de cash out ao estado neutro — usado quando a
-     * funcionalidade está desligada, não há oferta válida, ou a mão
-     * ainda não foi analisada.
-     */
     public void clearCashOutEvaluation() {
-        cashOutOfferLabel.setText("Offer: -");
-        cashOutContinuationLabel.setText("Continuar (valor esperado): -");
-        cashOutRecommendationLabel.setText("Recomendação: -");
-        cashOutRecommendationLabel.setForeground(Color.BLACK);
-    }
-
-    /*
-     * Sincroniza o checkbox e o estado enabled/disabled dos controlos
-     * de cash out com o valor guardado no MainFrame (usado ao arrancar
-     * a app, caso a preferência venha a ser persistida no futuro).
-     */
-    public void syncCashOutEnabled(boolean enabled) {
-        syncingControls = true;
-        try {
-            cashOutEnabledCheckBox.setSelected(enabled);
-            setCashOutControlsEnabled(enabled);
-        } finally {
-            syncingControls = false;
-        }
+        cashOutOfferLabel.setText(" ");
+        cashOutContinuationLabel.setText(" ");
+        cashOutRecommendationLabel.setText(" ");
     }
 
     public void updateBankrollInfo(BetSizingConfig config,
                                    SessionStats stats,
                                    BetDecision decision,
                                    double latestEdge) {
-
         if (config != null) {
-            bankrollInitialField.setText(formatPlain(config.getInitialBankroll()));
-            minBetField.setText(formatPlain(config.getMinBet()));
-            maxBetField.setText(formatPlain(config.getMaxBet()));
-            chipStepField.setText(formatPlain(config.getChipStep()));
-            minEdgeField.setText(formatPlain(config.getMinEdgeToPlay()));
-            bankrollCapPercentField.setText(formatPlain(config.getMaxBetPercentOfBankroll() * 100.0));
+            betLimitsLabel.setText(String.format(Locale.US,
+                    "Limites %s – %s · ficha %s · máx. %.0f%% da banca",
+                    plainMoney(config.getMinBet()), plainMoney(config.getMaxBet()),
+                    plainMoney(config.getChipStep()), config.getMaxBetPercentOfBankroll() * 100.0));
         }
 
-        sessionCurrentEdgeLabel.setText("Edge atual: " + formatPercent(latestEdge));
-
         if (stats != null) {
-            currentBankrollLabel.setText("Banca atual: " + formatMoney(stats.getCurrentBankroll()));
-            sessionProfitLabel.setText("Lucro: " + formatMoney(stats.getProfit()));
+            currentBankrollLabel.setText(formatMoney(stats.getCurrentBankroll()));
+            double profit = stats.getProfit();
+            sessionProfitLabel.setText((profit > 0 ? "+" : "") + formatMoney(profit));
+            sessionProfitLabel.setForeground(Theme.colorForSigned(profit));
 
-            roundsResolvedLabel.setText("Rounds: " + stats.getRoundsResolved());
-            handsResolvedLabel.setText("Hands: " + stats.getHandsResolved());
-            sessionWinsLabel.setText("Wins: " + stats.getWins());
-            sessionLossesLabel.setText("Losses: " + stats.getLosses());
-            sessionPushesLabel.setText("Pushes: " + stats.getPushes());
-            sessionBlackjacksLabel.setText("Blackjacks: " + stats.getBlackjacks());
-
-            sessionDoubleWinsLabel.setText("Double wins: " + stats.getDoubleWins());
-            sessionDoubleLossesLabel.setText("Double losses: " + stats.getDoubleLosses());
-            sessionDoublePushesLabel.setText("Double pushes: " + stats.getDoublePushes());
-
-            sessionSplitRoundsLabel.setText("Split rounds: " + stats.getSplitRounds());
+            roundsLabel.setText(String.valueOf(stats.getRoundsResolved()));
+            handsLabel.setText(String.valueOf(stats.getHandsResolved()));
+            winsLabel.setText(String.valueOf(stats.getWins()));
+            lossesLabel.setText(String.valueOf(stats.getLosses()));
+            pushesLabel.setText(String.valueOf(stats.getPushes()));
+            blackjacksLabel.setText(String.valueOf(stats.getBlackjacks()));
+            doublesLabel.setText(stats.getDoubleWins() + "/" + stats.getDoubleLosses() + "/" + stats.getDoublePushes());
+            splitsLabel.setText(String.valueOf(stats.getSplitRounds()));
         }
 
         if (decision != null) {
-            shouldPlayLabel.setText("Jogar? " + (decision.shouldPlay() ? "SIM" : "NÃO"));
-            recommendedBetLabel.setText("Próxima aposta: " +
-                    (decision.shouldPlay() ? formatMoney(decision.getRecommendedBet()) : "0.00€"));
-            betReasonLabel.setText("Motivo: " + safe(decision.getReason()));
+            boolean play = decision.shouldPlay();
+            recommendedBetLabel.setText(play ? formatMoney(decision.getRecommendedBet()) : "Não apostar");
+            recommendedBetLabel.setForeground(play ? Theme.GOLD : Theme.TEXT_MUTED);
+            shouldPlayLabel.setText(play ? "● JOGAR" : "● ESPERAR");
+            shouldPlayLabel.setForeground(play ? Theme.POSITIVE : Theme.WARNING);
+            betReasonLabel.setText("<html><body style='width:270px'>" + escape(decision.getReason()) + "</body></html>");
         } else {
-            shouldPlayLabel.setText("Jogar? -");
-            recommendedBetLabel.setText("Próxima aposta: -");
-            betReasonLabel.setText("Motivo: -");
+            recommendedBetLabel.setText("-");
+            shouldPlayLabel.setText(" ");
+            betReasonLabel.setText(" ");
         }
     }
 
-    /*
-     * Formata um ActionOutcome. As probabilidades vêm sempre em fração (0..1).
-     */
-    private String formatOutcome(ActionOutcome outcome) {
-        if (outcome == null) {
-            return "-";
+    private static String escape(String text) {
+        if (text == null) {
+            return "";
         }
-        if (!outcome.isLegal()) {
-            return "ILLEGAL";
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    private static String plainMoney(double value) {
+        if (Math.abs(value - Math.round(value)) < 1e-9) {
+            return Math.round(value) + "€";
         }
-
-        return String.format(
-                Locale.US,
-                "EV %+.4f | W %.1f%% / P %.1f%% / L %.1f%%",
-                outcome.getEv(),
-                outcome.getWinProbability() * 100.0,
-                outcome.getPushProbability() * 100.0,
-                outcome.getLoseProbability() * 100.0
-        );
-    }
-
-    private JLabel centerLabel(String text) {
-        JLabel label = new JLabel(text, SwingConstants.CENTER);
-        label.setFont(label.getFont().deriveFont(Font.BOLD, 18f));
-        return label;
-    }
-
-    private JPanel wrapCard(JLabel label) {
-        JPanel panel = new JPanel(new BorderLayout());
-        panel.setBorder(BorderFactory.createLineBorder(Color.LIGHT_GRAY));
-        panel.add(label, BorderLayout.CENTER);
-        panel.setPreferredSize(new Dimension(200, 60));
-        return panel;
-    }
-
-    private String formatPercent(double value) {
-        return String.format(Locale.US, "%.2f%%", value);
-    }
-
-    // Probabilidade em fração (0..1) mostrada em %
-    private String formatProbabilityPercent(double value) {
-        return String.format(Locale.US, "%.1f%%", value * 100.0);
-    }
-
-    private String format2(double value) {
-        return String.format(Locale.US, "%.2f", value);
-    }
-
-    private String formatMoney(double value) {
         return String.format(Locale.US, "%.2f€", value);
     }
 
-    private String formatPlain(double value) {
-        if (Math.abs(value - Math.round(value)) < 0.0000001) {
-            return String.valueOf((long) Math.round(value));
-        }
-        return String.format(Locale.US, "%.2f", value);
-    }
-
-    private String safe(Object value) {
-        return value == null ? "-" : String.valueOf(value);
+    private static String formatMoney(double value) {
+        return String.format(Locale.US, "%.2f €", value);
     }
 }
