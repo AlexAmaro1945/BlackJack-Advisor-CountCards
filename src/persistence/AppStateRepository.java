@@ -1,0 +1,137 @@
+package persistence;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Properties;
+
+public class AppStateRepository {
+
+    private static final Path FILE = Path.of("blackjack-advisor-session.properties");
+
+    public void save(AppState state) {
+        Properties p = new Properties();
+
+        put(p, "calculationMode", state.getCalculationMode());
+
+        p.setProperty("runningCount", String.valueOf(state.getRunningCount()));
+        p.setProperty("manualDecksRemaining", String.valueOf(state.getManualDecksRemaining()));
+
+        p.setProperty("totalDecks", String.valueOf(state.getTotalDecks()));
+        p.setProperty("dealerHitsSoft17", String.valueOf(state.isDealerHitsSoft17()));
+        p.setProperty("surrenderAllowed", String.valueOf(state.isSurrenderAllowed()));
+        p.setProperty("doubleAfterSplitAllowed", String.valueOf(state.isDoubleAfterSplitAllowed()));
+
+        put(p, "currentPlayerHandInput", state.getCurrentPlayerHandInput());
+        put(p, "currentDealerCardInput", state.getCurrentDealerCardInput());
+
+        p.setProperty("configInitialBankroll", String.valueOf(state.getConfigInitialBankroll()));
+        p.setProperty("configCurrentBankroll", String.valueOf(state.getConfigCurrentBankroll()));
+        p.setProperty("configMinBet", String.valueOf(state.getConfigMinBet()));
+        p.setProperty("configMaxBet", String.valueOf(state.getConfigMaxBet()));
+        p.setProperty("configChipStep", String.valueOf(state.getConfigChipStep()));
+        p.setProperty("configMinEdgeToPlay", String.valueOf(state.getConfigMinEdgeToPlay()));
+        p.setProperty("configMaxBetPercentOfBankroll", String.valueOf(state.getConfigMaxBetPercentOfBankroll()));
+
+        p.setProperty("statsInitialBankroll", String.valueOf(state.getStatsInitialBankroll()));
+        p.setProperty("statsCurrentBankroll", String.valueOf(state.getStatsCurrentBankroll()));
+        p.setProperty("roundsResolved", String.valueOf(state.getRoundsResolved()));
+        p.setProperty("handsResolved", String.valueOf(state.getHandsResolved()));
+        p.setProperty("wins", String.valueOf(state.getWins()));
+        p.setProperty("losses", String.valueOf(state.getLosses()));
+        p.setProperty("pushes", String.valueOf(state.getPushes()));
+        p.setProperty("blackjacks", String.valueOf(state.getBlackjacks()));
+        p.setProperty("doubleWins", String.valueOf(state.getDoubleWins()));
+        p.setProperty("doubleLosses", String.valueOf(state.getDoubleLosses()));
+        p.setProperty("doublePushes", String.valueOf(state.getDoublePushes()));
+        p.setProperty("splitRounds", String.valueOf(state.getSplitRounds()));
+
+        try (OutputStream out = Files.newOutputStream(FILE)) {
+            p.store(out, "Blackjack Advisor session state");
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
+    }
+
+    public AppState load() {
+        if (!Files.exists(FILE)) {
+            return null;
+        }
+
+        Properties p = new Properties();
+        try (InputStream in = Files.newInputStream(FILE)) {
+            p.load(in);
+        } catch (IOException e) {
+            e.printStackTrace();
+            return null;
+        }
+
+        AppState state = new AppState();
+
+        state.setCalculationMode(p.getProperty("calculationMode", ""));
+
+        state.setRunningCount(readInt(p, "runningCount", 0));
+        state.setManualDecksRemaining(readDouble(p, "manualDecksRemaining", 6.0));
+
+        state.setTotalDecks(readInt(p, "totalDecks", 6));
+        state.setDealerHitsSoft17(readBoolean(p, "dealerHitsSoft17", false));
+        state.setSurrenderAllowed(readBoolean(p, "surrenderAllowed", false));
+        state.setDoubleAfterSplitAllowed(readBoolean(p, "doubleAfterSplitAllowed", true));
+
+        state.setCurrentPlayerHandInput(p.getProperty("currentPlayerHandInput", ""));
+        state.setCurrentDealerCardInput(p.getProperty("currentDealerCardInput", ""));
+
+        state.setConfigInitialBankroll(readDouble(p, "configInitialBankroll", 50.0));
+        state.setConfigCurrentBankroll(readDouble(p, "configCurrentBankroll", 50.0));
+        state.setConfigMinBet(readDouble(p, "configMinBet", 1.0));
+        state.setConfigMaxBet(readDouble(p, "configMaxBet", 2500.0));
+        state.setConfigChipStep(readDouble(p, "configChipStep", 0.20));
+        state.setConfigMinEdgeToPlay(readDouble(p, "configMinEdgeToPlay", 0.50));
+        state.setConfigMaxBetPercentOfBankroll(readDouble(p, "configMaxBetPercentOfBankroll", 0.04));
+
+        state.setStatsInitialBankroll(readDouble(p, "statsInitialBankroll", 50.0));
+        state.setStatsCurrentBankroll(readDouble(p, "statsCurrentBankroll", 50.0));
+        state.setRoundsResolved(readInt(p, "roundsResolved", 0));
+        state.setHandsResolved(readInt(p, "handsResolved", 0));
+        state.setWins(readInt(p, "wins", 0));
+        state.setLosses(readInt(p, "losses", 0));
+        state.setPushes(readInt(p, "pushes", 0));
+        state.setBlackjacks(readInt(p, "blackjacks", 0));
+        state.setDoubleWins(readInt(p, "doubleWins", 0));
+        state.setDoubleLosses(readInt(p, "doubleLosses", 0));
+        state.setDoublePushes(readInt(p, "doublePushes", 0));
+        state.setSplitRounds(readInt(p, "splitRounds", 0));
+
+        return state;
+    }
+
+    private void put(Properties p, String key, String value) {
+        p.setProperty(key, value == null ? "" : value);
+    }
+
+    private int readInt(Properties p, String key, int defaultValue) {
+        try {
+            return Integer.parseInt(p.getProperty(key, String.valueOf(defaultValue)));
+        } catch (Exception e) {
+            return defaultValue;
+        }
+    }
+
+    private double readDouble(Properties p, String key, double defaultValue) {
+        try {
+            return Double.parseDouble(p.getProperty(key, String.valueOf(defaultValue)));
+        } catch (Exception e) {
+            return defaultValue;
+        }
+    }
+
+    private boolean readBoolean(Properties p, String key, boolean defaultValue) {
+        try {
+            return Boolean.parseBoolean(p.getProperty(key, String.valueOf(defaultValue)));
+        } catch (Exception e) {
+            return defaultValue;
+        }
+    }
+}

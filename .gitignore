@@ -1,0 +1,7 @@
+# Compilados e artefactos do IntelliJ
+out/
+exportToHTML/
+*.class
+.idea/
+# Estado da sessão (banca e estatísticas pessoais)
+blackjack-advisor-session.properties
