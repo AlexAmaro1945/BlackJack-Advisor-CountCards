@@ -10,6 +10,11 @@ public class BetSizingConfig {
     private double minEdgeToPlay;
     private double maxBetPercentOfBankroll;
 
+    // minBet e maxBet são os limites da mesa; estas são as apostas do utilizador
+    private BettingMethod bettingMethod = BettingMethod.KELLY_HALF;
+    private double ownMinBet;
+    private double ownMaxBet;
+
     public BetSizingConfig(double initialBankroll,
                            double currentBankroll,
                            double minBet,
@@ -24,6 +29,28 @@ public class BetSizingConfig {
         this.chipStep = chipStep;
         this.minEdgeToPlay = minEdgeToPlay;
         this.maxBetPercentOfBankroll = maxBetPercentOfBankroll;
+        this.ownMinBet = minBet;
+        this.ownMaxBet = maxBet;
+    }
+
+    public TableLimits getTableLimits() {
+        return new TableLimits(minBet, maxBet, chipStep);
+    }
+
+    /*
+     * As regras de aposta em uso, sempre dentro dos limites da mesa.
+     */
+    public BettingPlan getPlan() {
+        return new BettingPlan(bettingMethod, ownMinBet, ownMaxBet, minEdgeToPlay, maxBetPercentOfBankroll)
+                .within(getTableLimits());
+    }
+
+    public void setPlan(BettingPlan plan) {
+        bettingMethod = plan.method();
+        ownMinBet = plan.minBet();
+        ownMaxBet = plan.maxBet();
+        minEdgeToPlay = plan.minEdgePercent();
+        maxBetPercentOfBankroll = plan.maxFractionOfBankroll();
     }
 
     public double getInitialBankroll() {

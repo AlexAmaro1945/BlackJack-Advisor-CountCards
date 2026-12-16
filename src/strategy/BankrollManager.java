@@ -2,14 +2,23 @@ package strategy;
 
 import model.BetDecision;
 import model.BetSizingConfig;
+import model.BettingMethod;
+import model.BettingPlan;
+import model.TableLimits;
 
+/*
+ * Decide se se aposta e quanto, segundo o plano de apostas do utilizador.
+ */
 public class BankrollManager {
 
-    private static final double BLACKJACK_VARIANCE = 1.3;
-    private static final double KELLY_FRACTION = 0.50;
+    static final double BLACKJACK_VARIANCE = 1.3;
 
     private static final double BASE_MIN_EDGE = 0.50;
     private static final double MIN_EDGE_STEP = 0.05;
+
+    // Escada: um degrau por cada +0,5% de vantagem (cerca de +1 na contagem verdadeira)
+    private static final double EDGE_PER_STEP = 0.5;
+    private static final double[] LADDER = {1, 2, 4, 8, 12, 16};
 
     /*
      * Vantagem mínima (%) sugerida para apostar.
@@ -29,75 +38,58 @@ public class BankrollManager {
     }
 
     public BetDecision decideBet(double playerEdgePercent, BetSizingConfig config) {
-
-        if (config.getCurrentBankroll() < config.getMinBet()) {
-            return new BetDecision(
-                    false,
-                    0.0,
-                    "Banca abaixo da aposta mínima",
-                    playerEdgePercent
-            );
+        BettingPlan plan = config.getPlan();
+        double bankroll = config.getCurrentBankroll();
+        double bet = betFor(plan, config.getTableLimits(), bankroll, playerEdgePercent);
+        if (bet > 0.0) {
+            return new BetDecision(true, bet, "Método: " + plan.method().getLabel(), playerEdgePercent);
         }
 
-        if (playerEdgePercent < config.getMinEdgeToPlay()) {
-            return new BetDecision(
-                    false,
-                    0.0,
-                    "Edge abaixo do mínimo para jogar",
-                    playerEdgePercent
-            );
+        String reason;
+        if (bankroll < plan.minBet()) {
+            reason = "Banca abaixo da aposta mínima";
+        } else if (playerEdgePercent < plan.minEdgePercent()) {
+            reason = "Vantagem abaixo do mínimo para jogar";
+        } else {
+            reason = "A aposta mínima passa o limite por mão que definiste";
         }
-
-        double edgeDecimal = playerEdgePercent / 100.0;
-
-        double rawBet = config.getCurrentBankroll()
-                * (edgeDecimal / BLACKJACK_VARIANCE)
-                * KELLY_FRACTION;
-
-        double maxAllowedByBankroll = config.getCurrentBankroll()
-                * config.getMaxBetPercentOfBankroll();
-
-        if (config.getMinBet() > maxAllowedByBankroll) {
-            return new BetDecision(
-                    false,
-                    0.0,
-                    "Aposta mínima excede o limite de banca definido",
-                    playerEdgePercent
-            );
-        }
-
-        double finalBet = Math.min(rawBet, maxAllowedByBankroll);
-        finalBet = Math.min(finalBet, config.getMaxBet());
-        finalBet = roundDownToChipStep(finalBet, config.getChipStep());
-
-        if (finalBet < config.getMinBet()) {
-            finalBet = config.getMinBet();
-        }
-
-        finalBet = Math.min(finalBet, config.getMaxBet());
-        finalBet = roundDownToChipStep(finalBet, config.getChipStep());
-
-        if (finalBet < config.getMinBet()) {
-            return new BetDecision(
-                    false,
-                    0.0,
-                    "Aposta final abaixo da mínima",
-                    playerEdgePercent
-            );
-        }
-
-        return new BetDecision(
-                true,
-                finalBet,
-                "Aposta calculada por Kelly fracionado + limites de banca",
-                playerEdgePercent
-        );
+        return new BetDecision(false, 0.0, reason, playerEdgePercent);
     }
 
-    private double roundDownToChipStep(double value, double chipStep) {
+    /*
+     * Aposta para esta vantagem, ou 0 para esperar.
+     */
+    public static double betFor(BettingPlan plan, TableLimits table, double bankroll, double edgePercent) {
+        double handLimit = bankroll * plan.maxFractionOfBankroll();
+        if (bankroll < plan.minBet()
+                || edgePercent < plan.minEdgePercent()
+                || plan.minBet() > handLimit + 1e-9) {
+            return 0.0;
+        }
+
+        double raw = switch (plan.method().getType()) {
+            case KELLY -> bankroll * (edgePercent / 100.0) / BLACKJACK_VARIANCE * plan.method().getKellyFraction();
+            case SPREAD -> plan.minBet() * ladderUnits(edgePercent, plan.minEdgePercent());
+            case FLAT -> plan.minBet();
+        };
+        double top = Math.min(handLimit, Math.min(plan.maxBet(), table.max()));
+        return Math.max(plan.minBet(), roundDownToChip(Math.min(raw, top), table.chip()));
+    }
+
+    /*
+     * Degraus contados a partir da vantagem mínima. Se ela for negativa (jogar
+     * todas as mãos), só se sobe a partir de vantagem zero.
+     */
+    private static double ladderUnits(double edgePercent, double minEdgePercent) {
+        int step = (int) Math.floor((edgePercent - Math.max(0.0, minEdgePercent)) / EDGE_PER_STEP + 1e-9);
+        return LADDER[Math.max(0, Math.min(LADDER.length - 1, step))];
+    }
+
+    static double roundDownToChip(double value, double chipStep) {
         if (chipStep <= 0.0) {
             return value;
         }
-        return Math.floor(value / chipStep) * chipStep;
+        // Passa por cêntimos para 0,60 / 0,20 não dar 2,9999
+        return Math.round(Math.floor(value / chipStep + 1e-9) * chipStep * 100.0) / 100.0;
     }
 }

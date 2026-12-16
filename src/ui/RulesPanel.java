@@ -1,13 +1,17 @@
 package ui;
 
 import model.BetSizingConfig;
+import model.BettingMethod;
+import model.BettingPlan;
 import model.CalculationMode;
 import model.CasinoProfile;
 import model.DoubleRule;
 import model.HoleCardRule;
 import model.Rules;
+import model.TableLimits;
 import persistence.CasinoProfileRepository;
-import strategy.BankrollManager;
+import strategy.BettingAdvisor;
+import strategy.EdgeModel;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -40,8 +44,7 @@ public class RulesPanel extends JPanel {
                         double minBet,
                         double maxBet,
                         double chipStep,
-                        double minEdgeToPlay,
-                        double maxBetFractionOfBankroll,
+                        BettingPlan bettingPlan,
                         boolean cashOutEnabled,
                         CalculationMode calculationMode,
                         boolean newSession,
@@ -74,10 +77,15 @@ public class RulesPanel extends JPanel {
             List.of(CalculationMode.TC_APPROX_SHOE, CalculationMode.EXACT_COMPOSITION),
             List.of("Contagem Hi-Lo", "Cartas exatas"));
     private final ToggleSwitch newSessionSwitch = new ToggleSwitch(false);
-    private final JLabel minEdgeAdviceLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_DIM);
-    private final FlatButton useSuggestedButton = new FlatButton("Usar sugerida", FlatButton.Style.NEUTRAL);
-    private double currentProfit = 0.0;   // lucro da banca em jogo
-    private double loadedMinEdge = 0.0;   // valor com que o ecrã abriu
+
+    // --- Método de aposta ---
+    private final JLabel planLabel = Theme.label(" ", Theme.BODY, Theme.TEXT);
+    private final JLabel planNoteLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_DIM);
+    private final FlatButton methodButton = new FlatButton("Escolher método de aposta…", FlatButton.Style.INFO);
+    private BettingPlan chosenPlan;
+    // true = os valores são os sugeridos, e acompanham a banca e os limites da mesa
+    private boolean followsSuggested;
+    private boolean loading = false;
     private final JLabel bankrollHintLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_DIM);
 
     private final SegmentedControl<Integer> decksControl = new SegmentedControl<>(
@@ -106,8 +114,6 @@ public class RulesPanel extends JPanel {
     private final JTextField minBetField = Theme.textField("1", 7);
     private final JTextField maxBetField = Theme.textField("2500", 7);
     private final JTextField chipStepField = Theme.textField("0.20", 7);
-    private final JTextField minEdgeField = Theme.textField("0.50", 7);
-    private final JTextField capField = Theme.textField("4", 7);
 
     private final JLabel subtitleLabel = Theme.label(" ", Theme.BODY, Theme.TEXT_MUTED);
     private final JLabel errorLabel = Theme.label(" ", Theme.BODY_BOLD, Theme.NEGATIVE);
@@ -151,32 +157,26 @@ public class RulesPanel extends JPanel {
         renameProfileButton.addActionListener(e -> renameSelectedProfile());
         deleteProfileButton.addActionListener(e -> deleteSelectedProfile());
 
-        DocumentListener adviceUpdater = new DocumentListener() {
+        DocumentListener planUpdater = new DocumentListener() {
             @Override
             public void insertUpdate(DocumentEvent e) {
-                updateMinEdgeAdvice();
+                refreshPlan();
             }
 
             @Override
             public void removeUpdate(DocumentEvent e) {
-                updateMinEdgeAdvice();
+                refreshPlan();
             }
 
             @Override
             public void changedUpdate(DocumentEvent e) {
-                updateMinEdgeAdvice();
+                refreshPlan();
             }
         };
-        for (JTextField field : List.of(bankrollField, minBetField, minEdgeField)) {
-            field.getDocument().addDocumentListener(adviceUpdater);
+        for (JTextField field : List.of(bankrollField, minBetField, maxBetField, chipStepField)) {
+            field.getDocument().addDocumentListener(planUpdater);
         }
-        newSessionSwitch.setOnChange(on -> updateMinEdgeAdvice());
-        useSuggestedButton.addActionListener(e -> {
-            Double suggested = suggestedMinEdge();
-            if (suggested != null) {
-                minEdgeField.setText(plain(suggested));
-            }
-        });
+        methodButton.addActionListener(e -> chooseMethod());
     }
 
     /*
@@ -185,13 +185,18 @@ public class RulesPanel extends JPanel {
      */
     public void load(Rules rules, BetSizingConfig config, boolean cashOutEnabled,
                      CalculationMode mode, CasinoProfile activeProfile, boolean firstScreen) {
-        showTableSettings(rules, config.getMinBet(), config.getMaxBet(), config.getChipStep(), cashOutEnabled);
-        refreshProfiles(activeProfile);
-
-        showBankroll(config);
-        loadedMinEdge = config.getMinEdgeToPlay();
-        minEdgeField.setText(plain(config.getMinEdgeToPlay()));
-        capField.setText(plain(config.getMaxBetPercentOfBankroll() * 100.0));
+        loading = true;
+        try {
+            showTableSettings(rules, config.getMinBet(), config.getMaxBet(), config.getChipStep(), cashOutEnabled);
+            refreshProfiles(activeProfile);
+            showBankroll(config);
+            chosenPlan = config.getPlan();
+            followsSuggested = chosenPlan.sameAs(new BettingAdvisor(EdgeModel.of(readRules()),
+                    config.getInitialBankroll(), config.getTableLimits()).suggest(chosenPlan.method()));
+        } finally {
+            loading = false;
+        }
+        refreshPlan();
         modeControl.setSelected(mode);
 
         errorLabel.setText(" ");
@@ -207,80 +212,73 @@ public class RulesPanel extends JPanel {
      * quando se começa uma banca nova a partir do histórico.
      */
     public void showBankroll(BetSizingConfig config) {
-        currentProfit = config.getCurrentBankroll() - config.getInitialBankroll();
         newSessionSwitch.setSelected(false);
         bankrollField.setText(plain(config.getInitialBankroll()));
         bankrollHintLabel.setText("<html>Banca atual: " + plain(config.getCurrentBankroll())
                 + " €. Mudar a banca inicial mantém o lucro já feito, a não ser que comeces uma banca nova.</html>");
-        updateMinEdgeAdvice();
+        refreshPlan();
     }
 
     /*
-     * Vantagem mínima sugerida para a banca e a aposta mínima que estão no
-     * ecrã, ou null se algum dos valores não for válido.
+     * Faz as contas para a banca inicial, a mesa e as regras que estão no ecrã.
      */
-    private Double suggestedMinEdge() {
-        try {
-            double bankroll = parse(bankrollField, "Banca inicial");
-            if (!newSessionSwitch.isSelected()) {
-                bankroll += currentProfit;
-            }
-            return BankrollManager.suggestMinEdgePercent(bankroll, parse(minBetField, "Aposta mínima"));
-        } catch (IllegalArgumentException invalid) {
-            return null;
-        }
+    private BettingAdvisor readAdvisor() {
+        return new BettingAdvisor(EdgeModel.of(readRules()), parse(bankrollField, "Banca inicial"), readLimits());
     }
 
-    private void updateMinEdgeAdvice() {
-        Double suggested = suggestedMinEdge();
-        Double chosen;
-        try {
-            chosen = parseAllowNegative(minEdgeField, "Vantagem mínima");
-        } catch (IllegalArgumentException invalid) {
-            chosen = null;
+    private TableLimits readLimits() {
+        double min = parse(minBetField, "Mínimo da mesa");
+        double max = parse(maxBetField, "Máximo da mesa");
+        double chip = parse(chipStepField, "Ficha / step");
+        if (min > max) {
+            throw new IllegalArgumentException("O mínimo da mesa não pode ser maior que o máximo.");
         }
-        if (suggested == null) {
-            minEdgeAdviceLabel.setText(" ");
-            useSuggestedButton.setVisible(false);
+        return new TableLimits(min, max, chip);
+    }
+
+    private BettingPlan currentPlan(BettingAdvisor advisor) {
+        return followsSuggested ? advisor.suggest(chosenPlan.method()) : chosenPlan.within(readLimits());
+    }
+
+    private void refreshPlan() {
+        if (loading || chosenPlan == null) {
             return;
         }
-
-        String text = "Vantagem mínima sugerida: " + plain(suggested) + "%.";
-        Color color = Theme.TEXT_DIM;
-        boolean different = chosen == null || Math.abs(chosen - suggested) > 0.005;
-        if (chosen != null && chosen < suggested - 0.005) {
-            text = "⚠ Não é o ideal: a sugerida é " + plain(suggested) + "%. Com " + plain(chosen)
-                    + "% vais apostar sem vantagem suficiente para a tua banca.";
-            color = Theme.WARNING;
-        } else if (chosen != null && different) {
-            text += " Com " + plain(chosen) + "% apostas em menos mãos.";
+        try {
+            BettingAdvisor advisor = readAdvisor();
+            BettingPlan plan = currentPlan(advisor);
+            boolean flat = plan.method().getType() == BettingMethod.Type.FLAT || plan.maxBet() <= plan.minBet();
+            planLabel.setText("<html><b>" + plan.method().getLabel() + "</b><br>"
+                    + (flat ? "Aposta de " + plain(plan.minBet()) : "Apostas de " + plain(plan.minBet()) + " a " + plain(plan.maxBet()))
+                    + " €, com vantagem a partir de " + plain(plan.minEdgePercent()) + "%</html>");
+            boolean risky = !advisor.warnings(plan).isEmpty();
+            String risk = "Risco de a banca cair para metade: "
+                    + BettingAdvisor.chance(advisor.risk(plan).halfLossChance()) + ".";
+            planNoteLabel.setText("<html>" + (risky ? "⚠ Valores teus, com mais risco do que os sugeridos. "
+                    : followsSuggested ? "Valores sugeridos para esta banca. " : "Valores escolhidos por ti. ") + risk + "</html>");
+            planNoteLabel.setForeground(risky ? Theme.WARNING : Theme.TEXT_DIM);
+        } catch (IllegalArgumentException invalid) {
+            planLabel.setText(chosenPlan.method().getLabel());
+            planNoteLabel.setText("Preenche a banca e os limites da mesa para ver as apostas sugeridas.");
+            planNoteLabel.setForeground(Theme.TEXT_DIM);
         }
-        minEdgeAdviceLabel.setText("<html>" + text + "</html>");
-        minEdgeAdviceLabel.setForeground(color);
-        useSuggestedButton.setVisible(different);
     }
 
-    /*
-     * Se o utilizador acabou de escolher um valor pior que o sugerido, avisa
-     * antes de o aceitar. Devolve o valor a usar, ou null para ficar no ecrã.
-     */
-    private Double confirmMinEdge(double chosen) {
-        Double suggested = suggestedMinEdge();
-        boolean changed = Math.abs(chosen - loadedMinEdge) > 0.005;
-        if (suggested == null || chosen >= suggested - 0.005 || !changed) {
-            return chosen;
+    private void chooseMethod() {
+        try {
+            BettingAdvisor advisor = readAdvisor();
+            BettingMethodDialog dialog = new BettingMethodDialog(SwingUtilities.getWindowAncestor(this),
+                    parse(bankrollField, "Banca inicial"), readLimits(), EdgeModel.of(readRules()), currentPlan(advisor));
+            errorLabel.setText(" ");
+            dialog.setVisible(true);
+            if (dialog.getResult() != null) {
+                chosenPlan = dialog.getResult();
+                followsSuggested = chosenPlan.sameAs(advisor.suggest(chosenPlan.method()));
+                refreshPlan();
+            }
+        } catch (IllegalArgumentException ex) {
+            errorLabel.setText(ex.getMessage());
         }
-        Object[] options = {"Usar " + plain(suggested) + "%", "Manter " + plain(chosen) + "% por minha conta", "Cancelar"};
-        int answer = JOptionPane.showOptionDialog(this,
-                "Escolheste uma vantagem mínima de " + plain(chosen) + "%, abaixo da sugerida ("
-                        + plain(suggested) + "%).\nNão é o ideal: vais apostar em mãos sem vantagem suficiente para a tua banca.",
-                "Vantagem mínima", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE,
-                null, options, options[0]);
-        if (answer == 0) {
-            minEdgeField.setText(plain(suggested));
-            return suggested;
-        }
-        return answer == 1 ? chosen : null;
     }
 
     /*
@@ -416,20 +414,22 @@ public class RulesPanel extends JPanel {
 
         grid.add(field("Banca inicial (€)", bankrollField));
         grid.add(field("Ficha / step (€)", chipStepField));
-        grid.add(field("Aposta mínima (€)", minBetField));
-        grid.add(field("Aposta máxima (€)", maxBetField));
-        grid.add(field("Vantagem mínima para jogar (%)", minEdgeField));
-        grid.add(field("Aposta máx. em % da banca", capField));
+        grid.add(field("Mínimo da mesa (€)", minBetField));
+        grid.add(field("Máximo da mesa (€)", maxBetField));
 
         JPanel center = Theme.transparent(new BorderLayout());
         center.add(method, BorderLayout.NORTH);
         center.add(grid, BorderLayout.CENTER);
 
-        JPanel advice = Theme.transparent(new BorderLayout(10, 0));
-        advice.setBorder(new EmptyBorder(8, 0, 0, 0));
-        advice.add(minEdgeAdviceLabel, BorderLayout.CENTER);
-        advice.add(useSuggestedButton, BorderLayout.EAST);
-        center.add(advice, BorderLayout.SOUTH);
+        JPanel betting = Theme.transparent(new BorderLayout(0, 6));
+        betting.setBorder(new EmptyBorder(14, 0, 4, 0));
+        JPanel planText = Theme.transparent(new BorderLayout(0, 4));
+        planText.add(Theme.label("Método de aposta", Theme.SMALL_BOLD, Theme.TEXT_MUTED), BorderLayout.NORTH);
+        planText.add(planLabel, BorderLayout.CENTER);
+        planText.add(planNoteLabel, BorderLayout.SOUTH);
+        betting.add(planText, BorderLayout.CENTER);
+        betting.add(methodButton, BorderLayout.SOUTH);
+        center.add(betting, BorderLayout.SOUTH);
         card.add(center, BorderLayout.CENTER);
 
         JPanel south = Theme.transparent(new GridBagLayout());
@@ -567,11 +567,6 @@ public class RulesPanel extends JPanel {
     private void confirm() {
         try {
             double bankroll = parse(bankrollField, "Banca inicial");
-            double minEdge = parseAllowNegative(minEdgeField, "Vantagem mínima");
-            double cap = parse(capField, "Aposta máx. em % da banca");
-            if (cap > 100) {
-                throw new IllegalArgumentException("A % máxima da banca tem de ser no máximo 100.");
-            }
 
             // Também valida os limites de aposta, mesmo sem perfil escolhido
             CasinoProfile table = readTable(
@@ -579,13 +574,9 @@ public class RulesPanel extends JPanel {
                     selectedProfile == null ? "" : selectedProfile.name());
 
             errorLabel.setText(" ");
-            Double acceptedMinEdge = confirmMinEdge(minEdge);
-            if (acceptedMinEdge == null) {
-                return;
-            }
             listener.onRulesConfirmed(new Setup(
                     table.rules(), bankroll, table.minBet(), table.maxBet(), table.chipStep(),
-                    acceptedMinEdge, cap / 100.0, table.cashOutEnabled(),
+                    currentPlan(readAdvisor()), table.cashOutEnabled(),
                     modeControl.getSelected(), newSessionSwitch.isSelected(),
                     selectedProfile == null ? null : table));
         } catch (IllegalArgumentException ex) {
@@ -597,13 +588,11 @@ public class RulesPanel extends JPanel {
      * Lê do ecrã tudo o que um perfil de casino guarda.
      */
     private CasinoProfile readTable(String id, String name) {
-        double minBet = parse(minBetField, "Aposta mínima");
-        double maxBet = parse(maxBetField, "Aposta máxima");
-        double chip = parse(chipStepField, "Ficha / step");
-        if (minBet > maxBet) {
-            throw new IllegalArgumentException("A aposta mínima não pode ser maior que a máxima.");
-        }
+        TableLimits limits = readLimits();
+        return new CasinoProfile(id, name, readRules(), limits.min(), limits.max(), limits.chip(), cashOutSwitch.isSelected());
+    }
 
+    private Rules readRules() {
         Rules rules = new Rules(
                 decksControl.getSelected(),
                 soft17Control.getSelected(),
@@ -618,7 +607,7 @@ public class RulesPanel extends JPanel {
         rules.setResplitAcesAllowed(resplitAcesSwitch.isSelected());
         rules.setHitSplitAcesAllowed(hitSplitAcesSwitch.isSelected());
 
-        return new CasinoProfile(id, name, rules, minBet, maxBet, chip, cashOutSwitch.isSelected());
+        return rules;
     }
 
     // ---------------------------------------------------------------------
@@ -819,14 +808,14 @@ public class RulesPanel extends JPanel {
     }
 
     private double parse(JTextField field, String name) {
-        double value = parseAllowNegative(field, name);
+        double value = parseNumber(field, name);
         if (value <= 0) {
             throw new IllegalArgumentException(name + " tem de ser maior que zero.");
         }
         return value;
     }
 
-    private double parseAllowNegative(JTextField field, String name) {
+    private double parseNumber(JTextField field, String name) {
         try {
             return Double.parseDouble(field.getText().trim().replace(",", "."));
         } catch (NumberFormatException ex) {

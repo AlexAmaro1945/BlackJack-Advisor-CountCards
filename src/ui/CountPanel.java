@@ -6,6 +6,8 @@ import model.BetCheck;
 import model.BetComparison;
 import model.BetDecision;
 import model.BetSizingConfig;
+import model.BettingMethod;
+import model.BettingPlan;
 import model.CalculationMode;
 import model.DoubleRule;
 import model.HandAnalysisResult;
@@ -13,7 +15,7 @@ import model.HoleCardRule;
 import model.Rules;
 import model.SessionStats;
 import model.WagerResultType;
-import strategy.BankrollManager;
+import strategy.BettingAdvisor;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -575,6 +577,12 @@ public class CountPanel extends JPanel {
         gbc.insets = new Insets(3, 2, 0, 0);
         content.add(minEdgeLabel, gbc);
 
+        FlatButton methodButton = new FlatButton("Método de aposta…", FlatButton.Style.NEUTRAL);
+        methodButton.setToolTipText("Escolher o método e mudar as apostas, a vantagem mínima e os limites");
+        methodButton.addActionListener(e -> mainFrame.openBettingMethod());
+        gbc.insets = new Insets(10, 0, 0, 0);
+        content.add(methodButton, gbc);
+
         card.add(content, BorderLayout.CENTER);
         return card;
     }
@@ -1095,19 +1103,23 @@ public class CountPanel extends JPanel {
     public void updateBankrollInfo(BetSizingConfig config,
                                    SessionStats stats,
                                    BetDecision decision,
-                                   double latestEdge) {
+                                   double latestEdge,
+                                   List<String> riskWarnings) {
         if (config != null) {
-            betLimitsLabel.setText(String.format(Locale.US,
-                    "Limites %s – %s · ficha %s · máx. %.0f%% da banca",
-                    plainMoney(config.getMinBet()), plainMoney(config.getMaxBet()),
-                    plainMoney(config.getChipStep()), config.getMaxBetPercentOfBankroll() * 100.0));
+            BettingPlan plan = config.getPlan();
+            String bets = plan.method().getType() == BettingMethod.Type.FLAT || plan.maxBet() <= plan.minBet()
+                    ? plainMoney(plan.minBet())
+                    : plainMoney(plan.minBet()) + " – " + plainMoney(plan.maxBet());
+            betLimitsLabel.setText(plan.method().getLabel() + " · " + bets
+                    + " · máx. " + BettingAdvisor.number(plan.maxFractionOfBankroll() * 100.0) + "% da banca");
 
-            double suggested = BankrollManager.suggestMinEdgePercent(config.getCurrentBankroll(), config.getMinBet());
-            boolean tooLow = config.getMinEdgeToPlay() < suggested - 0.005;
-            minEdgeLabel.setText(String.format(Locale.US, "%sVantagem mínima %.2f%% · sugerida %.2f%%",
-                    tooLow ? "⚠ " : "", config.getMinEdgeToPlay(), suggested));
-            minEdgeLabel.setForeground(tooLow ? Theme.WARNING : Theme.TEXT_DIM);
-            minEdgeLabel.setToolTipText(tooLow ? "Abaixo da sugerida: não é o ideal. Muda em Rules." : null);
+            boolean risky = !riskWarnings.isEmpty();
+            minEdgeLabel.setText("Vantagem mínima " + BettingAdvisor.number(plan.minEdgePercent()) + "%"
+                    + (risky ? " · ⚠ mais risco que o sugerido" : ""));
+            minEdgeLabel.setForeground(risky ? Theme.WARNING : Theme.TEXT_DIM);
+            minEdgeLabel.setToolTipText(risky
+                    ? "<html>" + String.join("<br>", riskWarnings) + "<br>São as tuas regras: cumpri-las conta como jogar bem.</html>"
+                    : null);
         }
 
         if (stats != null) {

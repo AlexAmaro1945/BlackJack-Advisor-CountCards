@@ -39,6 +39,11 @@ public class AppState {
     private double configMinEdgeToPlay;
     private double configMaxBetPercentOfBankroll;
 
+    // Método e apostas do utilizador; vazio / 0 nos ficheiros de versões anteriores
+    private String configBettingMethod = "";
+    private double configOwnMinBet;
+    private double configOwnMaxBet;
+
     private double statsInitialBankroll;
     private double statsCurrentBankroll;
     private int roundsResolved;
@@ -210,6 +215,30 @@ public class AppState {
 
     public void setConfigMaxBetPercentOfBankroll(double configMaxBetPercentOfBankroll) {
         this.configMaxBetPercentOfBankroll = configMaxBetPercentOfBankroll;
+    }
+
+    public String getConfigBettingMethod() {
+        return configBettingMethod;
+    }
+
+    public void setConfigBettingMethod(String configBettingMethod) {
+        this.configBettingMethod = configBettingMethod;
+    }
+
+    public double getConfigOwnMinBet() {
+        return configOwnMinBet;
+    }
+
+    public void setConfigOwnMinBet(double configOwnMinBet) {
+        this.configOwnMinBet = configOwnMinBet;
+    }
+
+    public double getConfigOwnMaxBet() {
+        return configOwnMaxBet;
+    }
+
+    public void setConfigOwnMaxBet(double configOwnMaxBet) {
+        this.configOwnMaxBet = configOwnMaxBet;
     }
 
     public double getStatsInitialBankroll() {

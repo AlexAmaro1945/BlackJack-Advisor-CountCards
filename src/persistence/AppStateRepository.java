@@ -71,6 +71,9 @@ public class AppStateRepository {
         p.setProperty("configChipStep", String.valueOf(state.getConfigChipStep()));
         p.setProperty("configMinEdgeToPlay", String.valueOf(state.getConfigMinEdgeToPlay()));
         p.setProperty("configMaxBetPercentOfBankroll", String.valueOf(state.getConfigMaxBetPercentOfBankroll()));
+        put(p, "configBettingMethod", state.getConfigBettingMethod());
+        p.setProperty("configOwnMinBet", String.valueOf(state.getConfigOwnMinBet()));
+        p.setProperty("configOwnMaxBet", String.valueOf(state.getConfigOwnMaxBet()));
 
         p.setProperty("statsInitialBankroll", String.valueOf(state.getStatsInitialBankroll()));
         p.setProperty("statsCurrentBankroll", String.valueOf(state.getStatsCurrentBankroll()));
@@ -166,6 +169,9 @@ public class AppStateRepository {
         state.setConfigChipStep(readDouble(p, "configChipStep", 0.20));
         state.setConfigMinEdgeToPlay(readDouble(p, "configMinEdgeToPlay", 0.50));
         state.setConfigMaxBetPercentOfBankroll(readDouble(p, "configMaxBetPercentOfBankroll", 0.04));
+        state.setConfigBettingMethod(p.getProperty("configBettingMethod", ""));
+        state.setConfigOwnMinBet(readDouble(p, "configOwnMinBet", 0.0));
+        state.setConfigOwnMaxBet(readDouble(p, "configOwnMaxBet", 0.0));
 
         state.setStatsInitialBankroll(readDouble(p, "statsInitialBankroll", 50.0));
         state.setStatsCurrentBankroll(readDouble(p, "statsCurrentBankroll", 50.0));

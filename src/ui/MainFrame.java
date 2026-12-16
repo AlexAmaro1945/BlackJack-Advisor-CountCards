@@ -6,6 +6,8 @@ import model.BetCheck;
 import model.BetComparison;
 import model.BetDecision;
 import model.BetSizingConfig;
+import model.BettingMethod;
+import model.BettingPlan;
 import model.CalculationMode;
 import model.CasinoProfile;
 import model.Card;
@@ -27,8 +29,10 @@ import persistence.BankArchiveRepository;
 import persistence.CasinoProfileRepository;
 import strategy.BankrollManager;
 import strategy.BasicStrategyEngine;
+import strategy.BettingAdvisor;
 import strategy.CardCountingUtils;
 import strategy.DeviationEngine;
+import strategy.EdgeModel;
 import strategy.ExactBlackjackEngine;
 import strategy.HandParser;
 import strategy.HiLoCounter;
@@ -306,8 +310,7 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
         betSizingConfig.setMinBet(setup.minBet());
         betSizingConfig.setMaxBet(setup.maxBet());
         betSizingConfig.setChipStep(setup.chipStep());
-        betSizingConfig.setMinEdgeToPlay(setup.minEdgeToPlay());
-        betSizingConfig.setMaxBetPercentOfBankroll(setup.maxBetFractionOfBankroll());
+        betSizingConfig.setPlan(setup.bettingPlan());
         if (setup.newSession()) {
             resetSession();
         } else if (Math.abs(sessionStats.getInitialBankroll() - setup.initialBankroll()) > 1e-9) {
@@ -864,13 +867,39 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
             return;
         }
 
+        // Quem segue os valores sugeridos passa a seguir os da banca nova
+        BettingPlan plan = betSizingConfig.getPlan();
+        boolean followsSuggested = plan.sameAs(bettingAdvisor().suggest(plan.method()));
         betSizingConfig.setInitialBankroll(amount);
+        if (followsSuggested) {
+            betSizingConfig.setPlan(bettingAdvisor().suggest(plan.method()));
+        }
         resetSession();
         rulesPanel.showBankroll(betSizingConfig);
 
         recalculateBetRecommendation();
         refreshBankrollPanel();
         savePersistedState();
+    }
+
+    /*
+     * Menu do método de aposta, aberto a partir da mesa.
+     */
+    public void openBettingMethod() {
+        BettingMethodDialog dialog = new BettingMethodDialog(this, betSizingConfig.getInitialBankroll(),
+                betSizingConfig.getTableLimits(), EdgeModel.of(rules), betSizingConfig.getPlan());
+        dialog.setVisible(true);
+        if (dialog.getResult() == null) {
+            return;
+        }
+        betSizingConfig.setPlan(dialog.getResult());
+        recalculateBetRecommendation();
+        refreshBankrollPanel();
+        savePersistedState();
+    }
+
+    private BettingAdvisor bettingAdvisor() {
+        return new BettingAdvisor(EdgeModel.of(rules), betSizingConfig.getInitialBankroll(), betSizingConfig.getTableLimits());
     }
 
     public void openBankHistory() {
@@ -1067,7 +1096,8 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
                 betSizingConfig,
                 sessionStats,
                 lastBetDecision,
-                latestDisplayedPlayerEdgePercent
+                latestDisplayedPlayerEdgePercent,
+                bettingAdvisor().warnings(betSizingConfig.getPlan())
         );
         countPanel.updateBetChoice(
                 handIndication != null ? handIndication : lastBetDecision,
@@ -1160,6 +1190,10 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
         state.setConfigChipStep(betSizingConfig.getChipStep());
         state.setConfigMinEdgeToPlay(betSizingConfig.getMinEdgeToPlay());
         state.setConfigMaxBetPercentOfBankroll(betSizingConfig.getMaxBetPercentOfBankroll());
+        BettingPlan plan = betSizingConfig.getPlan();
+        state.setConfigBettingMethod(plan.method().name());
+        state.setConfigOwnMinBet(plan.minBet());
+        state.setConfigOwnMaxBet(plan.maxBet());
 
         state.setStatsInitialBankroll(sessionStats.getInitialBankroll());
         state.setStatsCurrentBankroll(sessionStats.getCurrentBankroll());
@@ -1254,6 +1288,7 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
 
             restoreRunningCount(state.getRunningCount());
             betSizingConfig.setCurrentBankroll(sessionStats.getCurrentBankroll());
+            restorePlan(state);
 
         } catch (Exception ex) {
             // Estado gravado corrompido ou incompatível: começa do zero em vez de crashar
@@ -1266,6 +1301,26 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
             handLog.clear();
             betSizingConfig.setCurrentBankroll(sessionStats.getCurrentBankroll());
         }
+    }
+
+    /*
+     * As versões anteriores só tinham meio Kelly, com os limites da mesa e a
+     * % máxima da banca. Continua igual: a aposta máxima passa a ser o valor
+     * que essa % dá na banca atual.
+     */
+    private void restorePlan(AppState state) {
+        BettingMethod method = parseEnum(BettingMethod.class, state.getConfigBettingMethod(), null);
+        double min = state.getConfigOwnMinBet();
+        double max = state.getConfigOwnMaxBet();
+        if (method == null || min <= 0 || max <= 0) {
+            method = BettingMethod.KELLY_HALF;
+            min = betSizingConfig.getMinBet();
+            double chip = betSizingConfig.getChipStep();
+            max = Math.floor(betSizingConfig.getCurrentBankroll() * betSizingConfig.getMaxBetPercentOfBankroll() / chip + 1e-9) * chip;
+        }
+        betSizingConfig.setPlan(new BettingPlan(method, min, max,
+                betSizingConfig.getMinEdgeToPlay(), betSizingConfig.getMaxBetPercentOfBankroll())
+                .within(betSizingConfig.getTableLimits()));
     }
 
     // O HiLoCounter só sabe incrementar/decrementar, por isso reconstrói-se

@@ -1,6 +1,6 @@
 # Blackjack Advisor
 
-Aplicação Java/Swing de apoio à contagem de cartas (Hi‑Lo) e à decisão de jogadas no blackjack, com análise por EV (modo exato pela composição do Shoe, ou aproximado pela contagem), gestão de banca (Kelly fracionado), registo da sessão e Banca.
+Aplicação Java/Swing de apoio à contagem de cartas (Hi‑Lo) e à decisão de jogadas no blackjack, com análise por EV (modo exato pela composição do Shoe, ou aproximado pela contagem), gestão de banca (vários métodos de aposta), registo da sessão e Banca.
 
 Objetivo: um programa interativo que se adapte a diferentes regras e casinos.
 
@@ -15,16 +15,20 @@ Requer Java 17+.
 
 ## Como funciona
 
-1. **Ecrã inicial** (sempre o primeiro ao abrir): o perfil do casino, o método de jogo (contagem Hi-Lo ou cartas exatas) e as regras: baralhos, S17/H17, pagamento do blackjack, hole card (peek / ENHC / OBO), double, split, DAS, surrender, re-split e hit em ases, cash out, e a configuração da banca (banca inicial, apostas mín./máx., ficha, vantagem mínima, % máxima da banca). Há regras de partida (casino português, Las Vegas, europeu sem hole card) e a opção de começar uma banca nova.
+1. **Ecrã inicial** (sempre o primeiro ao abrir): o perfil do casino, o método de jogo (contagem Hi-Lo ou cartas exatas) e as regras: baralhos, S17/H17, pagamento do blackjack, hole card (peek / ENHC / OBO), double, split, DAS, surrender, re-split e hit em ases, cash out, a banca inicial, os limites da mesa e o método de aposta. Há regras de partida (casino português, Las Vegas, europeu sem hole card) e a opção de começar uma banca nova.
 2. **Mesa**: contagem (Hi-Lo ou cartas exatas), mão atual e jogada recomendada com o EV de cada ação, banca, próxima aposta, registo de resultados e estatísticas. O botão **Rules** no cabeçalho volta ao ecrã inicial.
 
 ### Perfis de casino
 
 Em **O meu casino** crias perfis com o nome que quiseres. Cada perfil guarda as regras, os limites de aposta, a ficha e o cash out desse casino. Se mudares alguma coisa com um perfil escolhido, fica guardada nele ao entrar na mesa (ou em "Guardar alterações"). A banca e o método de jogo não fazem parte do perfil. Os perfis ficam em `~/.blackjack-advisor/profiles.properties`.
 
-### Vantagem mínima para jogar
+### Método de aposta
 
-A app sugere um valor a partir da banca e da aposta mínima: com uma banca pequena, a aposta mínima pesa mais e é preciso mais vantagem (0,65 × aposta mínima / banca, e nunca menos de 0,5%). Podes escolher outro; se for mais baixo, a app avisa que não é o ideal e usa o teu.
+Em **Escolher método de aposta…** (ecrã inicial) ou **Método de aposta…** (cartão Banca, na mesa) escolhes entre Kelly a um quarto, meio Kelly, Kelly completo, escada pela contagem e aposta fixa. A app calcula tudo a partir da banca inicial e dos limites da mesa: apostas mínima e máxima, vantagem mínima para jogar (EV), limite por mão, risco e ganho esperado.
+
+Podes mudar qualquer valor. Se ficar mais arriscado do que o sugerido, a app avisa e explica porquê, mas passam a ser as tuas regras: cumpri-las conta como jogar bem. Se ficares com os sugeridos, eles acompanham as mudanças na banca inicial e nos limites da mesa.
+
+A pesquisa, as fontes e as contas estão em [docs/metodos-de-aposta.md](docs/metodos-de-aposta.md).
 
 ### Histórico de bancas
 
@@ -50,4 +54,5 @@ Compara o motor com valores publicados (vantagem da casa por regra, EV de splits
 ## Documentação
 
 - [docs/estado-do-projeto.md](docs/estado-do-projeto.md): o que está feito, limitações e bugs conhecidos (primeira versão).
+- [docs/metodos-de-aposta.md](docs/metodos-de-aposta.md): métodos de aposta na contagem de cartas, com fontes, e como a app calcula as sugestões.
 - [docs/blackjack-regras-e-variacoes.md](docs/blackjack-regras-e-variacoes.md): regras do blackjack e variações, incluindo o regulamento português.

@@ -1,4 +1,6 @@
 import model.Action;
+import model.BettingMethod;
+import model.BettingPlan;
 import model.Card;
 import model.DoubleRule;
 import model.Hand;
@@ -8,9 +10,13 @@ import model.RoundOutlook;
 import model.Rules;
 import model.SessionSettlement;
 import model.Shoe;
+import model.TableLimits;
 import model.WagerResultType;
+import strategy.BankrollManager;
 import strategy.BasicStrategyEngine;
+import strategy.BettingAdvisor;
 import strategy.DeviationEngine;
+import strategy.EdgeModel;
 import strategy.ExactBlackjackEngine;
 import strategy.PlayerEdgeCalculator;
 import strategy.SettlementFactory;
@@ -50,6 +56,7 @@ public class EngineChecks {
         engineAgreesWithBasicStrategy();
         doubleRestrictions();
         settlements();
+        bettingMethods();
 
         System.out.println();
         System.out.println(checks + " verificações, " + failures + " falhas");
@@ -310,6 +317,42 @@ public class EngineChecks {
         check("BJ a 6:5 com aposta 10 ganha 12", Math.abs(bj65.getNetProfit() - 12.0) < 1e-9, bj65.getNetProfit());
         SessionSettlement split = f.split(10.0, WagerResultType.BLACKJACK, WagerResultType.LOSS);
         check("no split um 'blackjack' conta como 21 a 1:1", Math.abs(split.getNetProfit()) < 1e-9, split.getNetProfit());
+    }
+
+    static void bettingMethods() {
+        EdgeModel edges = EdgeModel.of(standard());
+        // Simulação de 60 000 sapatos: TC >= 2 em 15,5% das mãos e TC >= 4 em 5,0%
+        double tc2 = edges.shareAbove(edges.getBaseEdge() + 2 * edges.getEdgePerCount());
+        double tc4 = edges.shareAbove(edges.getBaseEdge() + 4 * edges.getEdgePerCount());
+        check("frequência de TC >= 2 (6 baralhos, 75%)", between(tc2, 0.145, 0.170), tc2);
+        check("frequência de TC >= 4 (6 baralhos, 75%)", between(tc4, 0.043, 0.056), tc4);
+
+        // Chin e Ingenoso: P(cair para a) = a^(2/k - 1)
+        check("Kelly completo: 50% de cair para metade", Math.abs(BettingAdvisor.halfLossChance(1.0) - 0.5) < 1e-9);
+        check("meio Kelly: 12,5% de cair para metade", Math.abs(BettingAdvisor.halfLossChance(0.5) - 0.125) < 1e-9);
+
+        TableLimits table = new TableLimits(5, 500, 1);
+        BettingAdvisor advisor = new BettingAdvisor(edges, 5000, table);
+        for (BettingMethod method : BettingMethod.values()) {
+            BettingPlan plan = advisor.suggest(method);
+            double k = advisor.risk(plan).kellyEquivalent();
+            check("sugestão com o risco do método: " + method.getLabel(),
+                    between(k, method.getKellyFraction() * 0.8, method.getKellyFraction() * 1.05), k);
+            check("sugestão sem avisos: " + method.getLabel(), advisor.warnings(plan).isEmpty());
+        }
+
+        BettingPlan half = new BettingPlan(BettingMethod.KELLY_HALF, 5, 500, 0.5, 1.0);
+        check("meio Kelly a 2% com 5000 = 38", BankrollManager.betFor(half, table, 5000, 2.0) == 38.0);
+        check("abaixo da vantagem mínima espera", BankrollManager.betFor(half, table, 5000, 0.4) == 0.0);
+        BettingPlan ladder = new BettingPlan(BettingMethod.SPREAD, 5, 40, 0.5, 1.0);
+        check("escada: 1, 2, 4, 8 unidades e para no máximo",
+                BankrollManager.betFor(ladder, table, 5000, 0.5) == 5 && BankrollManager.betFor(ladder, table, 5000, 1.0) == 10
+                        && BankrollManager.betFor(ladder, table, 5000, 1.5) == 20 && BankrollManager.betFor(ladder, table, 5000, 2.0) == 40
+                        && BankrollManager.betFor(ladder, table, 5000, 4.0) == 40);
+        check("valores mais arriscados dão avisos e mais risco",
+                advisor.warnings(new BettingPlan(BettingMethod.KELLY_HALF, 50, 500, 0.0, 0.5)).size() == 4
+                        && advisor.risk(new BettingPlan(BettingMethod.KELLY_HALF, 50, 500, 0.0, 0.5)).halfLossChance()
+                        > advisor.risk(advisor.suggest(BettingMethod.KELLY_HALF)).halfLossChance());
     }
 
     // ------------------------------------------------------------------
