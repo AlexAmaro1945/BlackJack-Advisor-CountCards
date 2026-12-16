@@ -2,15 +2,19 @@ package ui;
 
 import model.BetDecision;
 import model.BetSizingConfig;
+import model.Action;
+import model.ActionOutcome;
 import model.CalculationMode;
+import model.DoubleRule;
 import model.HandAnalysisResult;
+import model.HoleCardRule;
+import model.Rules;
 import model.SessionStats;
 import model.WagerResultType;
 
 import javax.swing.*;
 import javax.swing.border.TitledBorder;
 import java.awt.*;
-import java.lang.reflect.Method;
 import java.util.Locale;
 import java.util.Map;
 
@@ -46,6 +50,13 @@ public class CountPanel extends JPanel {
     private JComboBox<String> soft17Combo;
     private JCheckBox surrenderCheckBox;
     private JCheckBox dasCheckBox;
+    private JCheckBox surrenderVsAceCheckBox;
+    private JComboBox<String> payoutCombo;
+    private JComboBox<HoleCardRule> holeCardCombo;
+    private JComboBox<DoubleRule> doubleRuleCombo;
+    private JComboBox<String> maxSplitHandsCombo;
+    private JCheckBox resplitAcesCheckBox;
+    private JCheckBox hitSplitAcesCheckBox;
 
     private JTextField playerHandField;
     private JTextField dealerCardField;
@@ -79,6 +90,9 @@ public class CountPanel extends JPanel {
     private JLabel splitLabel;
     private JLabel surrenderLabel;
     private JLabel analysisMessageLabel;
+    private JLabel chartLabel;
+    private JLabel insuranceLabel;
+    private JLabel noteLabel;
 
     // --- Cash Out ---
     // checkbox liga/desliga a funcionalidade consoante o casino a tenha ou não
@@ -132,6 +146,7 @@ public class CountPanel extends JPanel {
 
         // Ordem visual de cima para baixo na janela
         add(buildTopControlPanel());
+        add(buildRulesPanel());
         add(buildExactHandPanel());
         add(buildObservedCardsPanel());
         add(buildSummaryPanel());
@@ -236,6 +251,77 @@ public class CountPanel extends JPanel {
 
         return panel;
     }
+
+    /*
+     * Regras da mesa que mudam os cálculos: pagamento do blackjack,
+     * hole card (peek / ENHC / OBO), restrições de double, re-split,
+     * e se o surrender é permitido contra Ás ("desistir" português não é).
+     */
+    private JPanel buildRulesPanel() {
+        JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        panel.setBorder(new TitledBorder("Regras da mesa"));
+
+        payoutCombo = new JComboBox<>(PAYOUT_LABELS);
+        holeCardCombo = new JComboBox<>(HoleCardRule.values());
+        doubleRuleCombo = new JComboBox<>(DoubleRule.values());
+        maxSplitHandsCombo = new JComboBox<>(new String[]{"2 mãos (sem re-split)", "3 mãos", "4 mãos"});
+        maxSplitHandsCombo.setSelectedIndex(2);
+        resplitAcesCheckBox = new JCheckBox("Re-split de ases");
+        hitSplitAcesCheckBox = new JCheckBox("Hit em ases separados");
+        surrenderVsAceCheckBox = new JCheckBox("Surrender vs Ás", true);
+
+        panel.add(new JLabel("BJ paga:"));
+        panel.add(payoutCombo);
+        panel.add(new JLabel("Hole card:"));
+        panel.add(holeCardCombo);
+        panel.add(doubleRuleCombo);
+        panel.add(new JLabel("Split até:"));
+        panel.add(maxSplitHandsCombo);
+        panel.add(resplitAcesCheckBox);
+        panel.add(hitSplitAcesCheckBox);
+        panel.add(surrenderVsAceCheckBox);
+
+        payoutCombo.addActionListener(e -> {
+            if (!syncingControls) {
+                mainFrame.setBlackjackPayout(PAYOUT_VALUES[payoutCombo.getSelectedIndex()]);
+            }
+        });
+        holeCardCombo.addActionListener(e -> {
+            if (!syncingControls) {
+                mainFrame.setHoleCardRule((HoleCardRule) holeCardCombo.getSelectedItem());
+            }
+        });
+        doubleRuleCombo.addActionListener(e -> {
+            if (!syncingControls) {
+                mainFrame.setDoubleRule((DoubleRule) doubleRuleCombo.getSelectedItem());
+            }
+        });
+        maxSplitHandsCombo.addActionListener(e -> {
+            if (!syncingControls) {
+                mainFrame.setMaxSplitHands(maxSplitHandsCombo.getSelectedIndex() + 2);
+            }
+        });
+        resplitAcesCheckBox.addActionListener(e -> {
+            if (!syncingControls) {
+                mainFrame.setResplitAcesAllowed(resplitAcesCheckBox.isSelected());
+            }
+        });
+        hitSplitAcesCheckBox.addActionListener(e -> {
+            if (!syncingControls) {
+                mainFrame.setHitSplitAcesAllowed(hitSplitAcesCheckBox.isSelected());
+            }
+        });
+        surrenderVsAceCheckBox.addActionListener(e -> {
+            if (!syncingControls) {
+                mainFrame.setSurrenderVsAceAllowed(surrenderVsAceCheckBox.isSelected());
+            }
+        });
+
+        return panel;
+    }
+
+    private static final String[] PAYOUT_LABELS = {"3:2", "6:5", "1:1"};
+    private static final double[] PAYOUT_VALUES = {1.5, 1.2, 1.0};
 
     /*
      * "Current Hand": onde o utilizador insere a mão do jogador e a
@@ -420,14 +506,21 @@ public class CountPanel extends JPanel {
         JPanel panel = new JPanel(new BorderLayout());
         panel.setBorder(new TitledBorder("Analysis"));
 
-        JPanel top = new JPanel(new GridLayout(3, 1));
+        JPanel top = new JPanel(new GridLayout(6, 1));
         bestActionLabel = centerLabel("Best: -");
         bestEvLabel = centerLabel("Best EV: -");
         engineLabel = centerLabel("Engine: -");
+        chartLabel = new JLabel("Tabela: -", SwingConstants.CENTER);
+        insuranceLabel = new JLabel(" ", SwingConstants.CENTER);
+        noteLabel = new JLabel(" ", SwingConstants.CENTER);
+        noteLabel.setForeground(Color.DARK_GRAY);
 
         top.add(bestActionLabel);
         top.add(bestEvLabel);
         top.add(engineLabel);
+        top.add(chartLabel);
+        top.add(insuranceLabel);
+        top.add(noteLabel);
 
         JPanel actionsPanel = new JPanel(new GridLayout(2, 3, 12, 8));
         standLabel = new JLabel("Stand: -");
@@ -812,19 +905,30 @@ public class CountPanel extends JPanel {
      * syncingControls evita que isto dispare os próprios listeners.
      */
     public void syncTopControls(CalculationMode mode,
-                                int totalDecks,
                                 double decksRemaining,
-                                boolean dealerHitsSoft17,
-                                boolean surrenderAllowed,
-                                boolean dasAllowed) {
+                                Rules rules) {
         syncingControls = true;
         try {
             modeCombo.setSelectedIndex(mode == CalculationMode.EXACT_COMPOSITION ? 1 : 0);
-            totalDecksSpinner.setValue(totalDecks);
+            totalDecksSpinner.setValue(rules.getNumberOfDecks());
             decksRemainingSpinner.setValue(decksRemaining);
-            soft17Combo.setSelectedItem(dealerHitsSoft17 ? "H17" : "S17");
-            surrenderCheckBox.setSelected(surrenderAllowed);
-            dasCheckBox.setSelected(dasAllowed);
+            soft17Combo.setSelectedItem(rules.isDealerHitsSoft17() ? "H17" : "S17");
+            surrenderCheckBox.setSelected(rules.isSurrenderAllowed());
+            dasCheckBox.setSelected(rules.isDoubleAfterSplitAllowed());
+
+            int payoutIndex = 0;
+            for (int i = 0; i < PAYOUT_VALUES.length; i++) {
+                if (Math.abs(PAYOUT_VALUES[i] - rules.getBlackjackPayout()) < 1e-9) {
+                    payoutIndex = i;
+                }
+            }
+            payoutCombo.setSelectedIndex(payoutIndex);
+            holeCardCombo.setSelectedItem(rules.getHoleCardRule());
+            doubleRuleCombo.setSelectedItem(rules.getDoubleRule());
+            maxSplitHandsCombo.setSelectedIndex(Math.max(0, Math.min(2, rules.getMaxSplitHands() - 2)));
+            resplitAcesCheckBox.setSelected(rules.isResplitAcesAllowed());
+            hitSplitAcesCheckBox.setSelected(rules.isHitSplitAcesAllowed());
+            surrenderVsAceCheckBox.setSelected(rules.isSurrenderVsAceAllowed());
         } finally {
             syncingControls = false;
         }
@@ -845,24 +949,28 @@ public class CountPanel extends JPanel {
         exposedCardsField.setText("");
     }
 
+    /*
+     * Valores null mostram "-" (ex.: enquanto a vantagem ainda está a ser calculada).
+     * Probabilidades em fração (0..1); edge em %.
+     */
     public void updateCountLabels(int runningCount,
                                   double trueCount,
-                                  double playerEdge,
-                                  double winProbability,
-                                  double pushProbability,
-                                  double loseProbability) {
+                                  Double playerEdgePercent,
+                                  Double winProbability,
+                                  Double pushProbability,
+                                  Double loseProbability) {
         runningCountLabel.setText("Running: " + runningCount);
         trueCountLabel.setText("TC: " + format2(trueCount));
-        playerEdgeLabel.setText("Player Edge: " + formatPercent(playerEdge));
-        winLabel.setText("W: " + formatProbabilityPercent(winProbability));
-        pushLabel.setText("P: " + formatProbabilityPercent(pushProbability));
-        loseLabel.setText("L: " + formatProbabilityPercent(loseProbability));
+        playerEdgeLabel.setText("Player Edge: " + (playerEdgePercent == null ? "-" : formatPercent(playerEdgePercent)));
+        winLabel.setText("W: " + (winProbability == null ? "-" : formatProbabilityPercent(winProbability)));
+        pushLabel.setText("P: " + (pushProbability == null ? "-" : formatProbabilityPercent(pushProbability)));
+        loseLabel.setText("L: " + (loseProbability == null ? "-" : formatProbabilityPercent(loseProbability)));
     }
 
-    public void updateKnownExactState(double playerEdge,
+    public void updateKnownExactState(Double playerEdgePercent,
                                       double trueCount,
                                       double decksRemaining) {
-        knownPlayerEdgeLabel.setText("Player Edge: " + formatPercent(playerEdge));
+        knownPlayerEdgeLabel.setText("Player Edge: " + (playerEdgePercent == null ? "-" : formatPercent(playerEdgePercent)));
         knownTrueCountLabel.setText("Known TC: " + format2(trueCount));
         knownDecksRemainingLabel.setText("Decks Remaining: " + format2(decksRemaining));
     }
@@ -895,14 +1003,23 @@ public class CountPanel extends JPanel {
         doubleLabel.setText("Double: -");
         splitLabel.setText("Split: -");
         surrenderLabel.setText("Surrender: -");
+        chartLabel.setText("Tabela: -");
+        insuranceLabel.setText(" ");
+        noteLabel.setText(" ");
 
         analysisMessageLabel.setText(message);
     }
 
     /*
-     * Preenche a secção Analysis com o resultado devolvido pela engine
-     * (Exact ou Approx). Usa reflexão indiretamente via formatOutcome(),
-     * porque o Map<Action, ActionOutcome> chega aqui como Map<?, ?>.
+     * Mostrado enquanto a thread de cálculo trabalha.
+     */
+    public void showCalculating() {
+        noteLabel.setText("A calcular…");
+        analysisMessageLabel.setText(" ");
+    }
+
+    /*
+     * Preenche a secção Analysis com o resultado devolvido pelo motor.
      */
     public void updateAnalysis(HandAnalysisResult result) {
         if (result == null) {
@@ -914,30 +1031,39 @@ public class CountPanel extends JPanel {
         bestEvLabel.setText("Best EV: " + formatOutcome(result.getBestOutcome()));
         engineLabel.setText("Engine: " + safe(result.getEngineDescription()));
 
-        standLabel.setText("Stand: -");
-        hitLabel.setText("Hit: -");
-        doubleLabel.setText("Double: -");
-        splitLabel.setText("Split: -");
-        surrenderLabel.setText("Surrender: -");
-
-        Map<?, ?> outcomes = result.getOutcomes();
-        for (Map.Entry<?, ?> entry : outcomes.entrySet()) {
-            String actionName = String.valueOf(entry.getKey());
-            String value = formatOutcome(entry.getValue());
-
-            switch (actionName.toUpperCase()) {
-                case "STAND" -> standLabel.setText("Stand: " + value);
-                case "HIT" -> hitLabel.setText("Hit: " + value);
-                case "DOUBLE" -> doubleLabel.setText("Double: " + value);
-                case "SPLIT" -> splitLabel.setText("Split: " + value);
-                case "SURRENDER" -> surrenderLabel.setText("Surrender: " + value);
+        for (Action action : Action.values()) {
+            String value = formatOutcome(result.getOutcomes().get(action));
+            switch (action) {
+                case STAND -> standLabel.setText("Stand: " + value);
+                case HIT -> hitLabel.setText("Hit: " + value);
+                case DOUBLE -> doubleLabel.setText("Double: " + value);
+                case SPLIT -> splitLabel.setText("Split: " + value);
+                case SURRENDER -> surrenderLabel.setText("Surrender: " + value);
             }
         }
 
+        chartLabel.setText("Tabela: " + (result.getChartDescription() == null ? "-" : result.getChartDescription()));
+
+        if (result.hasInsurance()) {
+            double ev = result.getInsuranceEv();
+            insuranceLabel.setText(String.format(
+                    Locale.US,
+                    "Seguro: P(10 na hole card) %.1f%% | EV %+.3f por unidade de seguro → %s",
+                    result.getInsuranceTenProbability() * 100.0,
+                    ev,
+                    ev > 0 ? "TOMAR" : "não tomar"
+            ));
+        } else {
+            insuranceLabel.setText(" ");
+        }
+
+        String note = result.getNote();
+        noteLabel.setText(note == null || note.isBlank() ? " " : note);
         analysisMessageLabel.setText(" ");
     }
 
     public void showAnalysisError(String message) {
+        noteLabel.setText(" ");
         analysisMessageLabel.setText("Erro: " + message);
     }
 
@@ -1037,77 +1163,24 @@ public class CountPanel extends JPanel {
     }
 
     /*
-     * Formata um ActionOutcome (ou objeto equivalente) para texto legível.
-     * Usa reflexão (tryGetDouble/tryGetBoolean) em vez de fazer cast direto
-     * a ActionOutcome, para não obrigar este painel a depender diretamente
-     * do tipo concreto vindo da engine.
+     * Formata um ActionOutcome. As probabilidades vêm sempre em fração (0..1).
      */
-    private String formatOutcome(Object outcome) {
+    private String formatOutcome(ActionOutcome outcome) {
         if (outcome == null) {
             return "-";
         }
-
-        Boolean legal = tryGetBoolean(outcome, "isLegal", "getLegal");
-        if (legal != null && !legal) {
+        if (!outcome.isLegal()) {
             return "ILLEGAL";
         }
 
-        Double ev = tryGetDouble(outcome, "getEv", "getExpectedValue");
-        Double win = tryGetDouble(outcome, "getWinProbability", "getWinProb");
-        Double push = tryGetDouble(outcome, "getPushProbability", "getPushProb");
-        Double lose = tryGetDouble(outcome, "getLoseProbability", "getLoseProb");
-
-        if (ev != null && win != null && push != null && lose != null) {
-            double winPct = normalizeProbabilityToPercent(win);
-            double pushPct = normalizeProbabilityToPercent(push);
-            double losePct = normalizeProbabilityToPercent(lose);
-
-            return String.format(
-                    Locale.US,
-                    "EV %.4f | W %.1f%% / P %.1f%% / L %.1f%%",
-                    ev,
-                    winPct,
-                    pushPct,
-                    losePct
-            );
-        }
-
-        return String.valueOf(outcome);
-    }
-
-    private Double tryGetDouble(Object target, String... methodNames) {
-        for (String methodName : methodNames) {
-            try {
-                Method method = target.getClass().getMethod(methodName);
-                Object value = method.invoke(target);
-
-                if (value instanceof Number number) {
-                    return number.doubleValue();
-                }
-            } catch (Exception ignored) {
-            }
-        }
-        return null;
-    }
-
-    private Boolean tryGetBoolean(Object target, String... methodNames) {
-        for (String methodName : methodNames) {
-            try {
-                Method method = target.getClass().getMethod(methodName);
-                Object value = method.invoke(target);
-
-                if (value instanceof Boolean bool) {
-                    return bool;
-                }
-            } catch (Exception ignored) {
-            }
-        }
-        return null;
-    }
-
-    // Algumas probabilidades chegam em fração (0.0-1.0), outras já em % (0-100)
-    private double normalizeProbabilityToPercent(double value) {
-        return Math.abs(value) <= 1.0 ? value * 100.0 : value;
+        return String.format(
+                Locale.US,
+                "EV %+.4f | W %.1f%% / P %.1f%% / L %.1f%%",
+                outcome.getEv(),
+                outcome.getWinProbability() * 100.0,
+                outcome.getPushProbability() * 100.0,
+                outcome.getLoseProbability() * 100.0
+        );
     }
 
     private JLabel centerLabel(String text) {
@@ -1128,8 +1201,9 @@ public class CountPanel extends JPanel {
         return String.format(Locale.US, "%.2f%%", value);
     }
 
+    // Probabilidade em fração (0..1) mostrada em %
     private String formatProbabilityPercent(double value) {
-        return String.format(Locale.US, "%.1f%%", normalizeProbabilityToPercent(value));
+        return String.format(Locale.US, "%.1f%%", value * 100.0);
     }
 
     private String format2(double value) {

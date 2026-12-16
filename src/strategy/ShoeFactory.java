@@ -14,7 +14,7 @@ import java.util.List;
  *    - remove exatamente as cartas conhecidas
  *
  * 2) TC_APPROX_SHOE
- *    - cria um shoe aproximado a partir de running count + decks remaining
+ *    - estima a composição do shoe a partir de running count + decks remaining
  *
  * Também tem um método para construir o shoe base do modo exato
  * usando apenas cartas expostas, para a grelha exata.
@@ -76,9 +76,16 @@ public class ShoeFactory {
     }
 
     /*
-     * Shoe aproximado por running count e decks remaining.
+     * Sapato estimado a partir do running count Hi-Lo e dos baralhos restantes.
      *
-     * Este método é usado no modo manual / estimativa.
+     * Das cartas já saídas (total - restantes):
+     * - assume-se que as neutras (7, 8, 9) saíram na proporção normal (12/52);
+     * - baixas (2-6) e altas (10, Ás) repartem o resto de forma a que
+     *   baixas - altas = running count;
+     * - dentro de cada grupo, cada rank sai na sua proporção
+     *   (as altas são 16 dezes para 4 ases por baralho).
+     * O resultado arredonda-se para cartas inteiras sem passar os limites
+     * de cada rank, e depois retiram-se a mão atual e a upcard.
      */
     public Shoe buildCountBalancedApproxShoe(Rules rules,
                                              double decksRemaining,
@@ -88,97 +95,62 @@ public class ShoeFactory {
                                              List<Card> ignoredExposedCards) {
 
         int totalDecks = rules.getNumberOfDecks();
-        int targetRemainingCards = (int) Math.round(decksRemaining * 52.0);
+        int fullTotal = 52 * totalDecks;
+        int remainingTarget = (int) Math.round(Math.min(decksRemaining, totalDecks) * 52.0);
+        remainingTarget = Math.max(1, Math.min(fullTotal, remainingTarget));
 
-        if (targetRemainingCards < 1) {
-            targetRemainingCards = 1;
-        }
-
-        int[] fullCounts = new int[11];
+        int[] full = new int[11];
         for (int rank = 1; rank <= 9; rank++) {
-            fullCounts[rank] = 4 * totalDecks;
+            full[rank] = 4 * totalDecks;
         }
-        fullCounts[10] = 16 * totalDecks;
+        full[10] = 16 * totalDecks;
 
-        int[] approxCounts = new int[11];
-        double ratio = decksRemaining / totalDecks;
+        double seen = fullTotal - remainingTarget;
+        double seenNeutral = seen * 12.0 / 52.0;
+        double seenLowHigh = seen - seenNeutral;
 
-        int total = 0;
+        double seenLow = (seenLowHigh + runningCount) / 2.0;
+        double seenHigh = (seenLowHigh - runningCount) / 2.0;
+
+        // Limites físicos: não podem sair mais cartas de um grupo do que existem
+        double lowCards = 20.0 * totalDecks;
+        double highCards = 20.0 * totalDecks;
+        seenLow = clamp(seenLow, 0.0, lowCards);
+        seenHigh = clamp(seenHigh, 0.0, highCards);
+
+        double[] remaining = new double[11];
         for (int rank = 1; rank <= 10; rank++) {
-            approxCounts[rank] = (int) Math.round(fullCounts[rank] * ratio);
-            total += approxCounts[rank];
-        }
-
-        /*
-         * Ajustar o total de cartas para bater certo.
-         */
-        while (total > targetRemainingCards) {
-            int changed = tryRemoveFromNeutralFirst(approxCounts);
-            if (changed == 0) {
-                break;
-            }
-            total--;
-        }
-
-        while (total < targetRemainingCards) {
-            int changed = tryAddToNeutralFirst(approxCounts, fullCounts);
-            if (changed == 0) {
-                break;
-            }
-            total++;
-        }
-
-        /*
-         * Ajustar a composição para ficar coerente com o running count.
-         * Queremos que o shoe restante tenha um Hi-Lo aproximadamente igual a -runningCount.
-         */
-        int targetRemainingCount = -runningCount;
-        int currentRemainingCount = getHiLoCount(approxCounts);
-
-        int guard = 0;
-        while (currentRemainingCount != targetRemainingCount && guard < 2500) {
-
-            if (currentRemainingCount > targetRemainingCount) {
-                /*
-                 * Shoe restante demasiado "rich" em low cards.
-                 * Trocamos low -> high.
-                 */
-                boolean changed = convertLowToHigh(approxCounts, fullCounts);
-                if (!changed) {
-                    break;
-                }
+            double seenOfRank;
+            if (rank >= 2 && rank <= 6) {
+                seenOfRank = seenLow * full[rank] / lowCards;
+            } else if (rank == 1 || rank == 10) {
+                seenOfRank = seenHigh * full[rank] / highCards;
             } else {
-                /*
-                 * Shoe restante demasiado "rich" em high cards.
-                 * Trocamos high -> low.
-                 */
-                boolean changed = convertHighToLow(approxCounts, fullCounts);
-                if (!changed) {
-                    break;
-                }
+                seenOfRank = seenNeutral * full[rank] / (12.0 * totalDecks);
             }
-
-            currentRemainingCount = getHiLoCount(approxCounts);
-            guard++;
+            remaining[rank] = clamp(full[rank] - seenOfRank, 0.0, full[rank]);
         }
+
+        int[] counts = roundToTotal(remaining, full, remainingTarget);
+        matchRunningCount(counts, full, -runningCount);
 
         Shoe shoe = new Shoe(totalDecks);
-
         for (int rank = 1; rank <= 10; rank++) {
-            shoe.setCount(rank, approxCounts[rank]);
+            shoe.setCount(rank, counts[rank]);
         }
 
         /*
-         * Mesmo no modo manual, removemos a mão atual e a carta do dealer,
-         * porque são cartas já conhecidas na jogada atual.
+         * Retiramos a mão atual e a carta do dealer, porque são cartas
+         * conhecidas da jogada atual. Se o sapato estimado já não tiver
+         * uma dessas cartas (contagem extrema), troca-se por outra.
          */
         if (dealerUpCard != null) {
-            removeKnownCard(shoe, dealerUpCard);
+            removeEstimatedCard(shoe, dealerUpCard.getRank());
         }
 
         if (playerHand != null) {
             for (Card card : playerHand.getCards()) {
-                removeKnownCard(shoe, card);
+                removeEstimatedCard(shoe, card.getRank());
             }
         }
 
@@ -189,89 +161,159 @@ public class ShoeFactory {
         return shoe;
     }
 
+    /*
+     * Sapato estimado para a próxima ronda (sem mão atual).
+     */
+    public Shoe buildCountBalancedApproxShoe(Rules rules, double decksRemaining, int runningCount) {
+        return buildCountBalancedApproxShoe(rules, decksRemaining, runningCount, null, null, null);
+    }
+
+    private void removeEstimatedCard(Shoe shoe, int rank) {
+        if (shoe.getCount(rank) > 0) {
+            shoe.removeCard(rank);
+            return;
+        }
+        // Tira a carta mais abundante, para manter o total de cartas
+        int richest = 1;
+        for (int r = 2; r <= 10; r++) {
+            if (shoe.getCount(r) > shoe.getCount(richest)) {
+                richest = r;
+            }
+        }
+        if (shoe.getCount(richest) > 0) {
+            shoe.removeCard(richest);
+        }
+    }
+
+    /*
+     * O arredondamento pode desviar a contagem Hi-Lo do sapato em 1-2 pontos.
+     * Troca cartas entre grupos (baixas, neutras, altas), mantendo o total,
+     * até o Hi-Lo das cartas restantes ser -running count (quando é possível).
+     */
+    private void matchRunningCount(int[] counts, int[] full, int targetHiLo) {
+        int[] low = {2, 3, 4, 5, 6};
+        int[] neutral = {7, 8, 9};
+        int[] high = {10, 1};
+
+        for (int guard = 0; guard < 400; guard++) {
+            int diff = hiLo(counts) - targetHiLo;
+            if (diff == 0) {
+                return;
+            }
+
+            boolean moved;
+            if (diff > 0) {
+                // demasiadas baixas: baixa -> alta (-2) ou baixa -> neutra (-1)
+                moved = diff >= 2 ? move(counts, full, low, high) : move(counts, full, low, neutral);
+                if (!moved) {
+                    moved = move(counts, full, neutral, high) || move(counts, full, low, neutral);
+                }
+            } else {
+                moved = diff <= -2 ? move(counts, full, high, low) : move(counts, full, high, neutral);
+                if (!moved) {
+                    moved = move(counts, full, neutral, low) || move(counts, full, high, neutral);
+                }
+            }
+
+            if (!moved) {
+                return;
+            }
+        }
+    }
+
+    /*
+     * Tira uma carta do rank mais "cheio" de from e põe no rank mais "vazio" de to
+     * (relativamente ao máximo de cada rank).
+     */
+    private boolean move(int[] counts, int[] full, int[] from, int[] to) {
+        int source = -1;
+        for (int rank : from) {
+            if (counts[rank] > 0 && (source < 0
+                    || counts[rank] / (double) full[rank] > counts[source] / (double) full[source])) {
+                source = rank;
+            }
+        }
+        int target = -1;
+        for (int rank : to) {
+            if (counts[rank] < full[rank] && (target < 0
+                    || counts[rank] / (double) full[rank] < counts[target] / (double) full[target])) {
+                target = rank;
+            }
+        }
+        if (source < 0 || target < 0) {
+            return false;
+        }
+        counts[source]--;
+        counts[target]++;
+        return true;
+    }
+
+    private static int hiLo(int[] counts) {
+        return counts[2] + counts[3] + counts[4] + counts[5] + counts[6] - counts[10] - counts[1];
+    }
+
+    /*
+     * Arredonda para inteiros mantendo o total (maiores restos primeiro).
+     */
+    private int[] roundToTotal(double[] values, int[] max, int target) {
+        int[] result = new int[11];
+        double[] remainders = new double[11];
+        int sum = 0;
+
+        double rawSum = 0.0;
+        for (int rank = 1; rank <= 10; rank++) {
+            rawSum += values[rank];
+        }
+        double scale = rawSum > 0 ? target / rawSum : 0.0;
+
+        for (int rank = 1; rank <= 10; rank++) {
+            double v = Math.min(max[rank], values[rank] * scale);
+            result[rank] = (int) Math.floor(v);
+            remainders[rank] = v - result[rank];
+            sum += result[rank];
+        }
+
+        while (sum < target) {
+            int bestRank = -1;
+            for (int rank = 1; rank <= 10; rank++) {
+                if (result[rank] < max[rank] && (bestRank < 0 || remainders[rank] > remainders[bestRank])) {
+                    bestRank = rank;
+                }
+            }
+            if (bestRank < 0) {
+                break;
+            }
+            result[bestRank]++;
+            remainders[bestRank] = -1.0;
+            sum++;
+        }
+
+        while (sum > target) {
+            int bestRank = -1;
+            for (int rank = 1; rank <= 10; rank++) {
+                if (result[rank] > 0 && (bestRank < 0 || remainders[rank] < remainders[bestRank])) {
+                    bestRank = rank;
+                }
+            }
+            if (bestRank < 0) {
+                break;
+            }
+            result[bestRank]--;
+            remainders[bestRank] = 2.0;
+            sum--;
+        }
+
+        return result;
+    }
+
+    private static double clamp(double value, double min, double max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
     private void removeKnownCard(Shoe shoe, Card card) {
         if (shoe.getCount(card.getRank()) <= 0) {
             throw new IllegalStateException("Não há cartas suficientes do rank " + card.getRank() + " no shoe.");
         }
         shoe.removeCard(card.getRank());
-    }
-
-    private int getHiLoCount(int[] counts) {
-        int value = 0;
-
-        for (int rank = 2; rank <= 6; rank++) {
-            value += counts[rank];
-        }
-
-        value -= counts[1];
-        value -= counts[10];
-
-        return value;
-    }
-
-    private int tryRemoveFromNeutralFirst(int[] counts) {
-        int[] order = {7, 8, 9, 2, 3, 4, 5, 6, 10, 1};
-
-        for (int rank : order) {
-            if (counts[rank] > 0) {
-                counts[rank]--;
-                return 1;
-            }
-        }
-        return 0;
-    }
-
-    private int tryAddToNeutralFirst(int[] counts, int[] fullCounts) {
-        int[] order = {7, 8, 9, 2, 3, 4, 5, 6, 10, 1};
-
-        for (int rank : order) {
-            if (counts[rank] < fullCounts[rank]) {
-                counts[rank]++;
-                return 1;
-            }
-        }
-        return 0;
-    }
-
-    private boolean convertLowToHigh(int[] counts, int[] fullCounts) {
-        int[] lowRanks = {2, 3, 4, 5, 6};
-        int[] highRanks = {10, 1};
-
-        for (int low : lowRanks) {
-            if (counts[low] <= 0) {
-                continue;
-            }
-
-            for (int high : highRanks) {
-                if (counts[high] < fullCounts[high]) {
-                    counts[low]--;
-                    counts[high]++;
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-
-    private boolean convertHighToLow(int[] counts, int[] fullCounts) {
-        int[] highRanks = {10, 1};
-        int[] lowRanks = {2, 3, 4, 5, 6};
-
-        for (int high : highRanks) {
-            if (counts[high] <= 0) {
-                continue;
-            }
-
-            for (int low : lowRanks) {
-                if (counts[low] < fullCounts[low]) {
-                    counts[high]--;
-                    counts[low]++;
-                    return true;
-                }
-            }
-        }
-
-        return false;
     }
 }

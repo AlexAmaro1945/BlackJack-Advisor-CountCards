@@ -1,4 +1,31 @@
-# Estado do projeto Blackjack Advisor (revisão de 16/12/2026, só leitura)
+# Estado do projeto Blackjack Advisor
+
+## Atualização de 16/12/2026: correções aos cálculos
+
+Corrigido nesta ronda (pontos da revisão abaixo indicados entre parênteses):
+
+- **BJ depois de split** (1): Ás + 10 numa mão separada é 21 normal e paga 1:1. O registo de resultados do split também passou a contar 1:1.
+- **BJ do dealer** (2): a distribuição do dealer separa o natural do 21 normal. Com **peek**, os EV são condicionados a o dealer não ter BJ; com **ENHC**, o BJ do dealer leva doubles e splits; com **ENHC + OBO** só leva a aposta original. 8,8 vs 10 volta a ser Split (peek) e passa a Surrender/Hit em ENHC.
+- **Splits** (3): re-split até 2, 3 ou 4 mãos, re-split de ases e hit em ases separados configuráveis. Cada mão retira as cartas do par e as suas próprias cartas; as cartas do par que saem nos re-splits também são retiradas.
+- **Vantagem do jogador** (7): deixa de ser −0,5% + 0,5% × TC. É o EV da próxima ronda, somando todas as mãos iniciais possíveis com a melhor jogada, a partir das regras e do sapato (real no modo exato, estimado pela contagem no aproximado). Alimenta o Kelly e o "Next Hand Outlook".
+- **Modo aproximado** (6): os EV vêm do motor exato sobre um sapato estimado a partir do running count e dos baralhos restantes (as tabelas inventadas foram removidas).
+- **Estratégia e desvios** (8): tabelas de estratégia básica corrigidas (4-8 baralhos, S17/H17, DAS, surrender, ENHC) e Illustrious 18 completo + seguro + Fab 4. A análise mostra a jogada da tabela para o TC atual ao lado da melhor jogada por EV, e o EV do seguro com Ás à vista.
+- **Regras novas** (9, em parte): pagamento do BJ (3:2, 6:5, 1:1), peek/ENHC/OBO, double em qualquer/9-11/10-11, máximo de mãos no split, RSA, hit em ases separados, surrender contra Ás (o "desistir" português não permite).
+- **Técnico** (4, 5, 14, 15, 16): caches por análise (não crescem), cálculos numa thread à parte, probabilidades sempre em fração (0-1), validador com 4 cartas por rank por baralho (16 para os 10), reflexão e código morto removidos (`ApproxHandAnalysisEngine`, `GridAdvisorEngine`, `ExactGridAdvisorEngine`, `StrategyGridPanel`, `StrategyCell`).
+- **Verificações** (17, em parte): `test/EngineChecks.java` compara com valores publicados (6D S17 DAS = −0,40%; H17 −0,22%; 6:5 −1,36%; ENHC −0,11%; LS +0,07%) e com a estratégia básica em todas as mãos de 2 cartas.
+
+Aproximações que ficam (documentadas no código):
+
+- No split, as cartas que as **outras** mãos compram não são retiradas do sapato de cada mão (efeito pequeno, maior com 1-2 baralhos).
+- A vantagem do jogador retira as 3 cartas iniciais e depois usa probabilidades fixas dentro da mão (para ser rápida).
+- Em ENHC + OBO, um double rebentado antes do BJ do dealer conta como se só perdesse a aposta original.
+- Os índices do Illustrious 18 são os de multi-baralho; a tabela de estratégia básica é a de 4-8 baralhos (o EV do motor é que manda).
+
+Por fazer: perfis de casino (10), botões de resultado para seguro e surrender (11), guardar as cartas conhecidas e a hole card (12), registar a aposta real (13), ferramenta de build.
+
+---
+
+## Revisão original (16/12/2026, só leitura)
 
 Revisão de `BlackJack_Final/BlackJack/src` (~6 600 linhas Java, Swing, sem dependências externas). Compila sem erros com `javac`. Nenhum ficheiro do projeto foi alterado.
 

@@ -23,6 +23,13 @@ public class AppStateRepository {
         p.setProperty("dealerHitsSoft17", String.valueOf(state.isDealerHitsSoft17()));
         p.setProperty("surrenderAllowed", String.valueOf(state.isSurrenderAllowed()));
         p.setProperty("doubleAfterSplitAllowed", String.valueOf(state.isDoubleAfterSplitAllowed()));
+        put(p, "holeCardRule", state.getHoleCardRule());
+        p.setProperty("blackjackPayout", String.valueOf(state.getBlackjackPayout()));
+        put(p, "doubleRule", state.getDoubleRule());
+        p.setProperty("maxSplitHands", String.valueOf(state.getMaxSplitHands()));
+        p.setProperty("resplitAcesAllowed", String.valueOf(state.isResplitAcesAllowed()));
+        p.setProperty("hitSplitAcesAllowed", String.valueOf(state.isHitSplitAcesAllowed()));
+        p.setProperty("surrenderVsAceAllowed", String.valueOf(state.isSurrenderVsAceAllowed()));
 
         put(p, "currentPlayerHandInput", state.getCurrentPlayerHandInput());
         put(p, "currentDealerCardInput", state.getCurrentDealerCardInput());
@@ -79,6 +86,13 @@ public class AppStateRepository {
         state.setDealerHitsSoft17(readBoolean(p, "dealerHitsSoft17", false));
         state.setSurrenderAllowed(readBoolean(p, "surrenderAllowed", false));
         state.setDoubleAfterSplitAllowed(readBoolean(p, "doubleAfterSplitAllowed", true));
+        state.setHoleCardRule(p.getProperty("holeCardRule", "PEEK"));
+        state.setBlackjackPayout(readDouble(p, "blackjackPayout", 1.5));
+        state.setDoubleRule(p.getProperty("doubleRule", "ANY_TWO"));
+        state.setMaxSplitHands(readInt(p, "maxSplitHands", 4));
+        state.setResplitAcesAllowed(readBoolean(p, "resplitAcesAllowed", false));
+        state.setHitSplitAcesAllowed(readBoolean(p, "hitSplitAcesAllowed", false));
+        state.setSurrenderVsAceAllowed(readBoolean(p, "surrenderVsAceAllowed", true));
 
         state.setCurrentPlayerHandInput(p.getProperty("currentPlayerHandInput", ""));
         state.setCurrentDealerCardInput(p.getProperty("currentDealerCardInput", ""));

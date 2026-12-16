@@ -4,8 +4,14 @@ package model;
  * Resultado de uma ação específica.
  *
  * ev:
- * - valor esperado em unidades de aposta
+ * - valor esperado em unidades da aposta inicial
  * - ex.: +0.12 significa +0.12 unidades por mão, em média
+ * - no split é o total das mãos todas (em unidades da aposta inicial)
+ *
+ * Probabilidades:
+ * - SEMPRE em fração (0.0 a 1.0), em todos os motores.
+ *   A UI é que as mostra em %.
+ * - no split são a média por mão.
  */
 public class ActionOutcome {
 
@@ -73,7 +79,8 @@ public class ActionOutcome {
         }
 
         return String.format(
-                "EV %.4f | W %.2f%% / P %.2f%% / L %.2f%%",
+                java.util.Locale.US,
+                "EV %+.4f | W %.1f%% / P %.1f%% / L %.1f%%",
                 ev,
                 winProbability * 100.0,
                 pushProbability * 100.0,

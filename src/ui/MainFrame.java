@@ -1,25 +1,32 @@
 package ui;
 
+import model.Action;
 import model.ActionOutcome;
 import model.BetDecision;
 import model.BetSizingConfig;
 import model.CalculationMode;
 import model.Card;
+import model.DoubleRule;
 import model.Hand;
 import model.HandAnalysisResult;
+import model.HoleCardRule;
+import model.RoundOutlook;
 import model.Rules;
+import model.Shoe;
 import model.SessionSettlement;
 import model.SessionStats;
 import model.ShoeValidationResult;
 import model.WagerResultType;
 import persistence.AppState;
 import persistence.AppStateRepository;
-import strategy.ApproxHandAnalysisEngine;
 import strategy.BankrollManager;
+import strategy.BasicStrategyEngine;
 import strategy.CardCountingUtils;
+import strategy.DeviationEngine;
 import strategy.ExactBlackjackEngine;
 import strategy.HandParser;
 import strategy.HiLoCounter;
+import strategy.PlayerEdgeCalculator;
 import strategy.SettlementFactory;
 import strategy.ShoeFactory;
 import strategy.ShoeValidator;
@@ -31,6 +38,9 @@ import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /*
  * Classe central da aplicação (controller).
@@ -52,7 +62,20 @@ public class MainFrame extends JFrame {
     private final HandParser handParser;
     private final ShoeFactory shoeFactory;
     private final ExactBlackjackEngine exactBlackjackEngine;
-    private final ApproxHandAnalysisEngine approxHandAnalysisEngine;
+    private final PlayerEdgeCalculator playerEdgeCalculator;
+    private final BasicStrategyEngine basicStrategyEngine;
+    private final DeviationEngine deviationEngine;
+
+    /*
+     * Os cálculos pesados (EV da mão, vantagem do jogador) correm nesta thread,
+     * para não bloquear a janela. Só o resultado do pedido mais recente é mostrado.
+     */
+    private final ExecutorService calculationExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "blackjack-calculations");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private volatile long calculationGeneration = 0;
 
     private final BankrollManager bankrollManager;
     private final SettlementFactory settlementFactory;
@@ -89,7 +112,9 @@ public class MainFrame extends JFrame {
         handParser = new HandParser();
         shoeFactory = new ShoeFactory();
         exactBlackjackEngine = new ExactBlackjackEngine();
-        approxHandAnalysisEngine = new ApproxHandAnalysisEngine();
+        playerEdgeCalculator = new PlayerEdgeCalculator();
+        basicStrategyEngine = new BasicStrategyEngine();
+        deviationEngine = new DeviationEngine();
 
         bankrollManager = new BankrollManager();
         settlementFactory = new SettlementFactory();
@@ -147,123 +172,190 @@ public class MainFrame extends JFrame {
      *
      * É chamado sempre que algo muda: contagem, regras, mão confirmada,
      * cartas expostas, oferta de cash out, etc.
+     *
+     * A parte rápida (contagem, TC) é feita já; a parte pesada (vantagem do
+     * jogador e EV da mão) corre na thread de cálculo e volta à UI no fim.
      */
     private void updateApplicationState() {
+        final CalculationInput input;
+
         try {
             validateAccumulatedShoeOrThrow();
 
             Hand currentPlayerHand = parseCurrentPlayerHandOrNull();
             Card currentDealerUpCard = parseCurrentDealerCardOrNull();
 
-            int manualRunningCount = hiLoCounter.getRunningCount();
-            double manualTrueCount = trueCountCalculator.calculate(manualRunningCount, manualDecksRemaining);
-
-            double manualPlayerEdge = estimatePlayerEdgeFromCount(manualTrueCount);
-            latestDisplayedPlayerEdgePercent = manualPlayerEdge;
+            int runningCount;
+            double trueCount;
+            double decksRemaining;
 
             if (calculationMode == CalculationMode.EXACT_COMPOSITION) {
-                int knownRunningCount = CardCountingUtils.countCards(accumulatedKnownCards);
-
-                int totalCards = rules.getNumberOfDecks() * 52;
-                int knownCardsCount = accumulatedKnownCards.size();
-                int remainingCards = Math.max(0, totalCards - knownCardsCount);
-                double knownDecksRemaining = remainingCards / 52.0;
-
-                double knownTrueCount = CardCountingUtils.calculateTrueCount(
-                        knownRunningCount,
-                        knownDecksRemaining
-                );
-
-                double knownPlayerEdge = estimatePlayerEdgeFromCount(knownTrueCount);
-                latestDisplayedPlayerEdgePercent = knownPlayerEdge;
-
-                countPanel.updateCountLabels(
-                        knownRunningCount,
-                        knownTrueCount,
-                        0.0,
-                        0.0,
-                        0.0,
-                        0.0
-                );
-
-                countPanel.updateKnownExactState(
-                        knownPlayerEdge,
-                        knownTrueCount,
-                        knownDecksRemaining
-                );
-
-                double nextWin = estimateNextHandWinFromCount(knownTrueCount);
-                double nextPush = 8.0;
-                double nextLose = 100.0 - nextWin - nextPush;
-
-                countPanel.updateNextHandOutlook(nextWin, nextPush, nextLose);
-
+                runningCount = CardCountingUtils.countCards(accumulatedKnownCards);
+                int remainingCards = Math.max(0, rules.getNumberOfDecks() * 52 - accumulatedKnownCards.size());
+                decksRemaining = remainingCards / 52.0;
+                trueCount = CardCountingUtils.calculateTrueCount(runningCount, decksRemaining);
+                countPanel.updateCountLabels(runningCount, trueCount, null, null, null, null);
+                countPanel.updateKnownExactState(null, trueCount, decksRemaining);
             } else {
-                double winProbability = estimateNextHandWinFromCount(manualTrueCount);
-                double pushProbability = 8.0;
-                double loseProbability = 100.0 - winProbability - pushProbability;
-
-                countPanel.updateCountLabels(
-                        manualRunningCount,
-                        manualTrueCount,
-                        manualPlayerEdge,
-                        winProbability,
-                        pushProbability,
-                        loseProbability
-                );
-
+                runningCount = hiLoCounter.getRunningCount();
+                decksRemaining = manualDecksRemaining;
+                trueCount = trueCountCalculator.calculate(runningCount, decksRemaining);
+                countPanel.updateCountLabels(runningCount, trueCount, null, null, null, null);
                 countPanel.clearKnownExactState();
-                countPanel.updateNextHandOutlook(winProbability, pushProbability, loseProbability);
             }
 
-            // Sem mão do jogador ou sem upcard do dealer não há análise possível
-            if (currentPlayerHand == null || currentDealerUpCard == null) {
-                countPanel.clearAnalysis("Confirma a mão atual e a carta do dealer para analisar a jogada.");
-                countPanel.clearCashOutEvaluation();
-                recalculateBetRecommendation();
-                refreshBankrollPanel();
-                return;
-            }
-
-            HandAnalysisResult result;
-
-            if (calculationMode == CalculationMode.EXACT_COMPOSITION) {
-                var exactShoe = shoeFactory.buildExactShoe(
-                        rules,
-                        currentPlayerHand,
-                        currentDealerUpCard,
-                        accumulatedKnownCards
-                );
-
-                result = exactBlackjackEngine.analyze(
-                        currentPlayerHand,
-                        currentDealerUpCard,
-                        exactShoe,
-                        rules,
-                        "Exact composition"
-                );
-            } else {
-                result = approxHandAnalysisEngine.analyze(
-                        currentPlayerHand,
-                        currentDealerUpCard,
-                        manualTrueCount,
-                        rules,
-                        "Approx shoe from count"
-                );
-            }
-
-            countPanel.updateAnalysis(result);
-
-            // Cash out é reavaliado sempre que a análise da mão é recalculada,
-            // ou seja, em todos os momentos de decisão (após cada carta recebida)
-            evaluateCashOutOffer(result);
-
-            recalculateBetRecommendation();
-            refreshBankrollPanel();
+            input = new CalculationInput(
+                    ++calculationGeneration,
+                    calculationMode,
+                    rules.copy(),
+                    new ArrayList<>(accumulatedKnownCards),
+                    runningCount,
+                    trueCount,
+                    decksRemaining,
+                    currentPlayerHand,
+                    currentDealerUpCard
+            );
 
         } catch (Exception ex) {
+            calculationGeneration++;
             countPanel.showAnalysisError(ex.getMessage());
+            return;
         }
+
+        countPanel.showCalculating();
+
+        calculationExecutor.submit(() -> {
+            if (input.generation() != currentGeneration()) {
+                return; // já há um pedido mais recente
+            }
+
+            CalculationOutput output;
+            try {
+                output = calculate(input);
+            } catch (Exception ex) {
+                output = new CalculationOutput(null, null, ex.getMessage() == null ? ex.toString() : ex.getMessage());
+            }
+
+            CalculationOutput finalOutput = output;
+            SwingUtilities.invokeLater(() -> applyCalculation(input, finalOutput));
+        });
+    }
+
+    private long currentGeneration() {
+        return calculationGeneration;
+    }
+
+    private record CalculationInput(long generation,
+                                    CalculationMode mode,
+                                    Rules rules,
+                                    List<Card> knownCards,
+                                    int runningCount,
+                                    double trueCount,
+                                    double decksRemaining,
+                                    Hand playerHand,
+                                    Card dealerUpCard) {
+    }
+
+    private record CalculationOutput(RoundOutlook outlook,
+                                     HandAnalysisResult analysis,
+                                     String error) {
+    }
+
+    /*
+     * Corre fora da thread da UI: não pode tocar em componentes Swing.
+     */
+    private CalculationOutput calculate(CalculationInput input) {
+        boolean exact = input.mode() == CalculationMode.EXACT_COMPOSITION;
+
+        // Vantagem para a próxima ronda: sapato sem as cartas da mão atual
+        Shoe nextRoundShoe = exact
+                ? shoeFactory.buildExactShoeFromExposedOnly(input.rules(), input.knownCards())
+                : shoeFactory.buildCountBalancedApproxShoe(input.rules(), input.decksRemaining(), input.runningCount());
+        RoundOutlook outlook = playerEdgeCalculator.compute(nextRoundShoe, input.rules());
+
+        if (input.playerHand() == null || input.dealerUpCard() == null) {
+            return new CalculationOutput(outlook, null, null);
+        }
+
+        Shoe handShoe = exact
+                ? shoeFactory.buildExactShoe(input.rules(), input.playerHand(), input.dealerUpCard(), input.knownCards())
+                : shoeFactory.buildCountBalancedApproxShoe(
+                        input.rules(),
+                        input.decksRemaining(),
+                        input.runningCount(),
+                        input.playerHand(),
+                        input.dealerUpCard(),
+                        null
+                );
+
+        HandAnalysisResult result = exactBlackjackEngine.analyze(
+                input.playerHand(),
+                input.dealerUpCard(),
+                handShoe,
+                input.rules(),
+                exact ? "Exato (cartas conhecidas)" : "Exato sobre sapato estimado pela contagem"
+        );
+
+        int upRank = input.dealerUpCard().getRank();
+        Action base = basicStrategyEngine.recommend(input.playerHand(), upRank, input.rules());
+        DeviationEngine.Recommendation chart = deviationEngine.apply(
+                input.playerHand(), upRank, base, input.trueCount(), input.rules());
+
+        String chartText = String.format(Locale.US, "%s (TC %+.1f, %s)",
+                chart.action(), input.trueCount(), chart.reason());
+        if (upRank == 1) {
+            chartText += deviationEngine.shouldTakeInsurance(input.trueCount())
+                    ? " · seguro: SIM (TC >= +3)"
+                    : " · seguro: não";
+        }
+        result.setChart(chart.action(), chartText);
+
+        return new CalculationOutput(outlook, result, null);
+    }
+
+    private void applyCalculation(CalculationInput input, CalculationOutput output) {
+        if (input.generation() != calculationGeneration) {
+            return;
+        }
+
+        if (output.error() != null) {
+            countPanel.showAnalysisError(output.error());
+            return;
+        }
+
+        RoundOutlook outlook = output.outlook();
+        latestDisplayedPlayerEdgePercent = outlook.getPlayerEdgePercent();
+
+        if (input.mode() == CalculationMode.EXACT_COMPOSITION) {
+            countPanel.updateCountLabels(input.runningCount(), input.trueCount(), null, null, null, null);
+            countPanel.updateKnownExactState(outlook.getPlayerEdgePercent(), input.trueCount(), input.decksRemaining());
+        } else {
+            countPanel.updateCountLabels(
+                    input.runningCount(),
+                    input.trueCount(),
+                    outlook.getPlayerEdgePercent(),
+                    outlook.getWinProbability(),
+                    outlook.getPushProbability(),
+                    outlook.getLoseProbability()
+            );
+        }
+        countPanel.updateNextHandOutlook(
+                outlook.getWinProbability(),
+                outlook.getPushProbability(),
+                outlook.getLoseProbability()
+        );
+
+        if (output.analysis() == null) {
+            countPanel.clearAnalysis("Confirma a mão atual e a carta do dealer para analisar a jogada.");
+            countPanel.clearCashOutEvaluation();
+        } else {
+            countPanel.updateAnalysis(output.analysis());
+            // Cash out é reavaliado sempre que a análise da mão é recalculada
+            evaluateCashOutOffer(output.analysis());
+        }
+
+        recalculateBetRecommendation();
+        refreshBankrollPanel();
     }
 
     /*
@@ -376,47 +468,6 @@ public class MainFrame extends JFrame {
         }
     }
 
-    // Heurística simples: edge base ajustada pelo TC e pelas regras da mesa
-    private double estimatePlayerEdgeFromCount(double trueCount) {
-        double edge = -0.5 + (trueCount * 0.5);
-
-        if (rules.isDealerHitsSoft17()) {
-            edge -= 0.2;
-        }
-        if (rules.isSurrenderAllowed()) {
-            edge += 0.05;
-        }
-        if (rules.isDoubleAfterSplitAllowed()) {
-            edge += 0.05;
-        }
-        if (rules.getNumberOfDecks() <= 2) {
-            edge += 0.15;
-        }
-
-        return edge;
-    }
-
-    // Heurística simples para estimar W% da próxima mão, com limites 35%-50%
-    private double estimateNextHandWinFromCount(double trueCount) {
-        double winProbability = 42.0 + (trueCount * 0.3);
-
-        if (rules.isDealerHitsSoft17()) {
-            winProbability -= 0.4;
-        }
-        if (rules.getNumberOfDecks() <= 2) {
-            winProbability += 0.3;
-        }
-
-        if (winProbability < 35.0) {
-            winProbability = 35.0;
-        }
-        if (winProbability > 50.0) {
-            winProbability = 50.0;
-        }
-
-        return winProbability;
-    }
-
     private Hand parseCurrentPlayerHandOrNull() {
         return handParser.parseOptionalHand(currentPlayerHandInput);
     }
@@ -485,6 +536,48 @@ public class MainFrame extends JFrame {
 
     public void setSurrenderAllowed(boolean allowed) {
         rules.setSurrenderAllowed(allowed);
+        updateApplicationState();
+        savePersistedState();
+    }
+
+    public void setSurrenderVsAceAllowed(boolean allowed) {
+        rules.setSurrenderVsAceAllowed(allowed);
+        updateApplicationState();
+        savePersistedState();
+    }
+
+    public void setBlackjackPayout(double payout) {
+        rules.setBlackjackPayout(payout);
+        updateApplicationState();
+        savePersistedState();
+    }
+
+    public void setHoleCardRule(HoleCardRule holeCardRule) {
+        rules.setHoleCardRule(holeCardRule);
+        updateApplicationState();
+        savePersistedState();
+    }
+
+    public void setDoubleRule(DoubleRule doubleRule) {
+        rules.setDoubleRule(doubleRule);
+        updateApplicationState();
+        savePersistedState();
+    }
+
+    public void setMaxSplitHands(int maxSplitHands) {
+        rules.setMaxSplitHands(maxSplitHands);
+        updateApplicationState();
+        savePersistedState();
+    }
+
+    public void setResplitAcesAllowed(boolean allowed) {
+        rules.setResplitAcesAllowed(allowed);
+        updateApplicationState();
+        savePersistedState();
+    }
+
+    public void setHitSplitAcesAllowed(boolean allowed) {
+        rules.setHitSplitAcesAllowed(allowed);
         updateApplicationState();
         savePersistedState();
     }
@@ -668,7 +761,8 @@ public class MainFrame extends JFrame {
 
         SessionSettlement settlement = settlementFactory.single(
                 lastBetDecision.getRecommendedBet(),
-                type
+                type,
+                rules.getBlackjackPayout()
         );
 
         sessionStats.registerSettlement(
@@ -768,14 +862,7 @@ public class MainFrame extends JFrame {
 
         countPanel.clearCurrentHandInputs();
         countPanel.clearObservedCardsInput();
-        countPanel.syncTopControls(
-                calculationMode,
-                rules.getNumberOfDecks(),
-                manualDecksRemaining,
-                rules.isDealerHitsSoft17(),
-                rules.isSurrenderAllowed(),
-                rules.isDoubleAfterSplitAllowed()
-        );
+        countPanel.syncTopControls(calculationMode, manualDecksRemaining, rules);
         countPanel.clearNextHandOutlook();
         countPanel.clearKnownExactState();
         countPanel.clearAnalysis("Confirma a mão atual e a carta do dealer para analisar a jogada.");
@@ -783,14 +870,7 @@ public class MainFrame extends JFrame {
     }
 
     private void syncUiControlsFromState() {
-        countPanel.syncTopControls(
-                calculationMode,
-                rules.getNumberOfDecks(),
-                manualDecksRemaining,
-                rules.isDealerHitsSoft17(),
-                rules.isSurrenderAllowed(),
-                rules.isDoubleAfterSplitAllowed()
-        );
+        countPanel.syncTopControls(calculationMode, manualDecksRemaining, rules);
         countPanel.syncCurrentHandInputs(currentPlayerHandInput, currentDealerCardInput);
         countPanel.syncCashOutEnabled(cashOutEnabled);
         refreshBankrollPanel();
@@ -813,6 +893,13 @@ public class MainFrame extends JFrame {
             state.setDealerHitsSoft17(rules.isDealerHitsSoft17());
             state.setSurrenderAllowed(rules.isSurrenderAllowed());
             state.setDoubleAfterSplitAllowed(rules.isDoubleAfterSplitAllowed());
+            state.setHoleCardRule(rules.getHoleCardRule().name());
+            state.setBlackjackPayout(rules.getBlackjackPayout());
+            state.setDoubleRule(rules.getDoubleRule().name());
+            state.setMaxSplitHands(rules.getMaxSplitHands());
+            state.setResplitAcesAllowed(rules.isResplitAcesAllowed());
+            state.setHitSplitAcesAllowed(rules.isHitSplitAcesAllowed());
+            state.setSurrenderVsAceAllowed(rules.isSurrenderVsAceAllowed());
 
             state.setCurrentPlayerHandInput(currentPlayerHandInput);
             state.setCurrentDealerCardInput(currentDealerCardInput);
@@ -859,6 +946,13 @@ public class MainFrame extends JFrame {
             rules.setDealerHitsSoft17(state.isDealerHitsSoft17());
             rules.setSurrenderAllowed(state.isSurrenderAllowed());
             rules.setDoubleAfterSplitAllowed(state.isDoubleAfterSplitAllowed());
+            rules.setHoleCardRule(parseEnum(HoleCardRule.class, state.getHoleCardRule(), HoleCardRule.PEEK));
+            rules.setBlackjackPayout(state.getBlackjackPayout() > 0 ? state.getBlackjackPayout() : 1.5);
+            rules.setDoubleRule(parseEnum(DoubleRule.class, state.getDoubleRule(), DoubleRule.ANY_TWO));
+            rules.setMaxSplitHands(state.getMaxSplitHands());
+            rules.setResplitAcesAllowed(state.isResplitAcesAllowed());
+            rules.setHitSplitAcesAllowed(state.isHitSplitAcesAllowed());
+            rules.setSurrenderVsAceAllowed(state.isSurrenderVsAceAllowed());
 
             manualDecksRemaining = state.getManualDecksRemaining() > 0.0
                     ? state.getManualDecksRemaining()
@@ -919,6 +1013,14 @@ public class MainFrame extends JFrame {
             for (int i = 0; i < Math.abs(runningCount); i++) {
                 hiLoCounter.decrement();
             }
+        }
+    }
+
+    private static <E extends Enum<E>> E parseEnum(Class<E> type, String value, E fallback) {
+        try {
+            return value == null || value.isBlank() ? fallback : Enum.valueOf(type, value);
+        } catch (IllegalArgumentException ex) {
+            return fallback;
         }
     }
 

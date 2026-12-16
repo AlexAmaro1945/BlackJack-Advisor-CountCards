@@ -4,7 +4,7 @@ public enum WagerResultType {
     WIN("Win"),
     LOSS("Loss"),
     PUSH("Push"),
-    BLACKJACK("Blackjack 3:2"),
+    BLACKJACK("Blackjack"),
     DOUBLE_WIN("Double Win"),
     DOUBLE_LOSS("Double Loss"),
     DOUBLE_PUSH("Double Push");

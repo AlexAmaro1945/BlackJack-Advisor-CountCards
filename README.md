@@ -7,11 +7,20 @@ Objetivo: um programa interativo que se adapte a diferentes regras e casinos.
 ## Correr
 
 ```bash
-javac -d out $(find src -name '*.java')
+javac -encoding UTF-8 -d out $(find src -name '*.java')
 java -cp out Main
 ```
 
 Requer Java 17+.
+
+## Verificações dos cálculos
+
+```bash
+javac -encoding UTF-8 -d out $(find src test -name '*.java')
+java -cp out EngineChecks
+```
+
+Compara o motor com valores publicados (vantagem da casa por regra, EV de splits) e com a tabela de estratégia básica, célula a célula.
 
 ## Documentação
 
