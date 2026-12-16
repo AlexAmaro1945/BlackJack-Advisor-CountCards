@@ -51,13 +51,20 @@ import java.util.concurrent.Executors;
  * O CountPanel nunca fala diretamente com as engines; passa sempre
  * por aqui.
  */
-public class MainFrame extends JFrame {
+public class MainFrame extends JFrame implements RulesPanel.Listener {
 
     private final HiLoCounter hiLoCounter;
     private final TrueCountCalculator trueCountCalculator;
     private final Rules rules;
 
     private final CountPanel countPanel;
+    private final RulesPanel rulesPanel;
+
+    // Dois ecrãs: regras (primeiro ao abrir) e mesa de jogo
+    private static final String SCREEN_RULES = "rules";
+    private static final String SCREEN_GAME = "game";
+    private final CardLayout screens = new CardLayout();
+    private final JPanel screenContainer = new JPanel(screens);
 
     private final HandParser handParser;
     private final ShoeFactory shoeFactory;
@@ -142,11 +149,17 @@ public class MainFrame extends JFrame {
         lastBetDecision = new BetDecision(false, 0.0, "Sem decisão ainda", 0.0);
 
         countPanel = new CountPanel(this);
+        rulesPanel = new RulesPanel(this);
+
+        screenContainer.add(rulesPanel, SCREEN_RULES);
+        screenContainer.add(countPanel, SCREEN_GAME);
 
         setLayout(new BorderLayout());
-        add(new JScrollPane(countPanel), BorderLayout.CENTER);
+        add(screenContainer, BorderLayout.CENTER);
+        getContentPane().setBackground(Theme.BACKGROUND);
 
-        setSize(1280, 980);
+        setSize(1360, 900);
+        setMinimumSize(new Dimension(1100, 700));
         setLocationRelativeTo(null);
         setDefaultCloseOperation(EXIT_ON_CLOSE);
 
@@ -159,10 +172,107 @@ public class MainFrame extends JFrame {
             }
         });
 
+        // Grava também se a app for terminada de outra forma (ex.: Ctrl+C, shutdown)
+        Runtime.getRuntime().addShutdownHook(new Thread(this::savePersistedState, "save-on-exit"));
+
         syncUiControlsFromState();
         updateApplicationState();
         refreshBankrollPanel();
+
+        // Primeiro ecrã: regras e banca (preenchidas com o que ficou guardado)
+        rulesPanel.load(rules, betSizingConfig, cashOutEnabled, true);
+        showScreen(SCREEN_RULES);
+
         setVisible(true);
+    }
+
+    // ---------------------------------------------------------------------
+    // Ecrã de regras
+    // ---------------------------------------------------------------------
+
+    /*
+     * Botão "Rules" no ecrã de jogo.
+     */
+    public void openRulesScreen() {
+        rulesPanel.load(rules, betSizingConfig, cashOutEnabled, false);
+        showScreen(SCREEN_RULES);
+    }
+
+    @Override
+    public void onRulesCancelled() {
+        showScreen(SCREEN_GAME);
+    }
+
+    /*
+     * O utilizador confirmou o ecrã de regras: aplica regras + banca,
+     * grava em disco e mostra a mesa.
+     */
+    @Override
+    public void onRulesConfirmed(RulesPanel.Setup setup) {
+        Rules previous = rules.copy();
+        int oldDecks = rules.getNumberOfDecks();
+
+        copyRules(setup.rules(), rules);
+
+        try {
+            validateAccumulatedShoeOrThrow();
+        } catch (Exception ex) {
+            copyRules(previous, rules);
+            rulesPanel.showError("Com " + setup.rules().getNumberOfDecks()
+                    + " baralhos as cartas já vistas são impossíveis (" + ex.getMessage()
+                    + "). Baralha primeiro ou escolhe mais baralhos.");
+            return;
+        }
+
+        if (rules.getNumberOfDecks() != oldDecks) {
+            boolean freshShoe = hiLoCounter.getRunningCount() == 0 && accumulatedKnownCards.isEmpty();
+            if (freshShoe || manualDecksRemaining > rules.getNumberOfDecks()) {
+                manualDecksRemaining = rules.getNumberOfDecks();
+            }
+        }
+
+        betSizingConfig.setInitialBankroll(setup.initialBankroll());
+        betSizingConfig.setMinBet(setup.minBet());
+        betSizingConfig.setMaxBet(setup.maxBet());
+        betSizingConfig.setChipStep(setup.chipStep());
+        betSizingConfig.setMinEdgeToPlay(setup.minEdgeToPlay());
+        betSizingConfig.setMaxBetPercentOfBankroll(setup.maxBetFractionOfBankroll());
+        if (Math.abs(sessionStats.getInitialBankroll() - setup.initialBankroll()) > 1e-9) {
+            sessionStats.applyNewInitialBankrollKeepingProfit(setup.initialBankroll());
+        }
+        betSizingConfig.setCurrentBankroll(sessionStats.getCurrentBankroll());
+
+        cashOutEnabled = setup.cashOutEnabled();
+        if (!cashOutEnabled) {
+            currentCashOutInput = "";
+        }
+
+        syncUiControlsFromState();
+        updateApplicationState();
+        refreshBankrollPanel();
+        savePersistedState();
+
+        showScreen(SCREEN_GAME);
+    }
+
+    private void showScreen(String name) {
+        screens.show(screenContainer, name);
+        screenContainer.revalidate();
+        screenContainer.repaint();
+    }
+
+    private static void copyRules(Rules from, Rules to) {
+        to.setNumberOfDecks(from.getNumberOfDecks());
+        to.setDealerHitsSoft17(from.isDealerHitsSoft17());
+        to.setDoubleAfterSplitAllowed(from.isDoubleAfterSplitAllowed());
+        to.setSurrenderAllowed(from.isSurrenderAllowed());
+        to.setSurrenderVsAceAllowed(from.isSurrenderVsAceAllowed());
+        to.setBlackjackPayout(from.getBlackjackPayout());
+        to.setHoleCardRule(from.getHoleCardRule());
+        to.setDoubleRule(from.getDoubleRule());
+        to.setMaxSplitHands(from.getMaxSplitHands());
+        to.setResplitAcesAllowed(from.isResplitAcesAllowed());
+        to.setHitSplitAcesAllowed(from.isHitSplitAcesAllowed());
     }
 
     /*
@@ -494,94 +604,6 @@ public class MainFrame extends JFrame {
         savePersistedState();
     }
 
-    public void setTotalDecks(int totalDecks) {
-        int oldDecks = rules.getNumberOfDecks();
-        rules.setNumberOfDecks(totalDecks);
-
-        try {
-            validateAccumulatedShoeOrThrow();
-
-            if (manualDecksRemaining > totalDecks) {
-                manualDecksRemaining = totalDecks;
-            }
-
-            syncUiControlsFromState();
-            updateApplicationState();
-            savePersistedState();
-
-        } catch (Exception ex) {
-            // Reverte se o novo número de decks tornar o shoe conhecido inválido
-            rules.setNumberOfDecks(oldDecks);
-
-            JOptionPane.showMessageDialog(
-                    this,
-                    ex.getMessage(),
-                    "Número de decks inválido para o shoe atual",
-                    JOptionPane.ERROR_MESSAGE
-            );
-        }
-    }
-
-    public void setDealerHitsSoft17(boolean dealerHitsSoft17) {
-        rules.setDealerHitsSoft17(dealerHitsSoft17);
-        updateApplicationState();
-        savePersistedState();
-    }
-
-    public void setDoubleAfterSplitAllowed(boolean allowed) {
-        rules.setDoubleAfterSplitAllowed(allowed);
-        updateApplicationState();
-        savePersistedState();
-    }
-
-    public void setSurrenderAllowed(boolean allowed) {
-        rules.setSurrenderAllowed(allowed);
-        updateApplicationState();
-        savePersistedState();
-    }
-
-    public void setSurrenderVsAceAllowed(boolean allowed) {
-        rules.setSurrenderVsAceAllowed(allowed);
-        updateApplicationState();
-        savePersistedState();
-    }
-
-    public void setBlackjackPayout(double payout) {
-        rules.setBlackjackPayout(payout);
-        updateApplicationState();
-        savePersistedState();
-    }
-
-    public void setHoleCardRule(HoleCardRule holeCardRule) {
-        rules.setHoleCardRule(holeCardRule);
-        updateApplicationState();
-        savePersistedState();
-    }
-
-    public void setDoubleRule(DoubleRule doubleRule) {
-        rules.setDoubleRule(doubleRule);
-        updateApplicationState();
-        savePersistedState();
-    }
-
-    public void setMaxSplitHands(int maxSplitHands) {
-        rules.setMaxSplitHands(maxSplitHands);
-        updateApplicationState();
-        savePersistedState();
-    }
-
-    public void setResplitAcesAllowed(boolean allowed) {
-        rules.setResplitAcesAllowed(allowed);
-        updateApplicationState();
-        savePersistedState();
-    }
-
-    public void setHitSplitAcesAllowed(boolean allowed) {
-        rules.setHitSplitAcesAllowed(allowed);
-        updateApplicationState();
-        savePersistedState();
-    }
-
     public void setCalculationMode(CalculationMode calculationMode) {
         this.calculationMode = calculationMode;
         updateApplicationState();
@@ -681,54 +703,30 @@ public class MainFrame extends JFrame {
                 return;
             }
 
+            countPanel.clearObservedCardsInput();
             updateApplicationState();
             savePersistedState();
 
         } catch (Exception ex) {
             JOptionPane.showMessageDialog(
                     this,
-                    "Erro ao adicionar exposed cards: " + ex.getMessage(),
+                    "Erro ao adicionar cartas vistas: " + ex.getMessage(),
                     "Erro",
                     JOptionPane.ERROR_MESSAGE
             );
         }
     }
 
-    public void applySessionConfig(double initialBankroll,
-                                   double minBet,
-                                   double maxBet,
-                                   double chipStep,
-                                   double minEdgeToPlay,
-                                   double maxBetPercentOfBankroll) {
-
-        double currentProfit = sessionStats.getProfit();
-
-        betSizingConfig.setInitialBankroll(initialBankroll);
-        betSizingConfig.setMinBet(minBet);
-        betSizingConfig.setMaxBet(maxBet);
-        betSizingConfig.setChipStep(chipStep);
-        betSizingConfig.setMinEdgeToPlay(minEdgeToPlay);
-        betSizingConfig.setMaxBetPercentOfBankroll(maxBetPercentOfBankroll);
-
-        sessionStats.applyNewInitialBankrollKeepingProfit(initialBankroll);
-        betSizingConfig.setCurrentBankroll(sessionStats.getCurrentBankroll());
-
-        recalculateBetRecommendation();
-        refreshBankrollPanel();
-        savePersistedState();
-    }
-
-    public void startNewSetting(double initialBankroll,
-                                double minBet,
-                                double maxBet,
-                                double chipStep,
-                                double minEdgeToPlay,
-                                double maxBetPercentOfBankroll) {
-
+    /*
+     * "Nova sessão": repõe a banca inicial e limpa as estatísticas.
+     * As regras, a configuração da banca e o sapato atual mantêm-se.
+     */
+    public void startNewSession() {
         int confirm = JOptionPane.showConfirmDialog(
                 this,
-                "Isto vai resetar banca, lucro e estatísticas da sessão.\nQueres continuar?",
-                "New Setting",
+                "Isto repõe a banca em " + String.format(Locale.US, "%.2f €", betSizingConfig.getInitialBankroll())
+                        + " e apaga o lucro e as estatísticas da sessão.\nQueres continuar?",
+                "Nova sessão",
                 JOptionPane.YES_NO_OPTION,
                 JOptionPane.WARNING_MESSAGE
         );
@@ -737,17 +735,8 @@ public class MainFrame extends JFrame {
             return;
         }
 
-        betSizingConfig.setInitialBankroll(initialBankroll);
-        betSizingConfig.setCurrentBankroll(initialBankroll);
-        betSizingConfig.setMinBet(minBet);
-        betSizingConfig.setMaxBet(maxBet);
-        betSizingConfig.setChipStep(chipStep);
-        betSizingConfig.setMinEdgeToPlay(minEdgeToPlay);
-        betSizingConfig.setMaxBetPercentOfBankroll(maxBetPercentOfBankroll);
-
-        sessionStats.reset(initialBankroll);
-
-        resetShoeOnlyInternal();
+        sessionStats.reset(betSizingConfig.getInitialBankroll());
+        betSizingConfig.setCurrentBankroll(betSizingConfig.getInitialBankroll());
 
         recalculateBetRecommendation();
         refreshBankrollPanel();
@@ -877,10 +866,11 @@ public class MainFrame extends JFrame {
     }
 
     /*
-     * Persiste o estado da aplicação em disco (AppStateRepository).
-     * Nota: cashOutEnabled e currentCashOutInput NÃO são persistidos —
-     * o cash out volta sempre desligado ao reabrir o programa, já que
-     * é uma característica do casino onde se está a jogar naquele momento.
+     * Persiste o estado da aplicação em disco (AppStateRepository):
+     * regras, banca, estatísticas, contagem, cartas vistas e se o casino
+     * tem cash out. É chamado a cada alteração e ao fechar a janela,
+     * por isso o utilizador nunca perde a configuração.
+     * A oferta de cash out em si não é guardada (é só daquela mão).
      */
     private void savePersistedState() {
         try {
@@ -903,6 +893,8 @@ public class MainFrame extends JFrame {
 
             state.setCurrentPlayerHandInput(currentPlayerHandInput);
             state.setCurrentDealerCardInput(currentDealerCardInput);
+            state.setKnownCards(cardsToText(accumulatedKnownCards));
+            state.setCashOutEnabled(cashOutEnabled);
 
             state.setConfigInitialBankroll(betSizingConfig.getInitialBankroll());
             state.setConfigCurrentBankroll(betSizingConfig.getCurrentBankroll());
@@ -960,6 +952,18 @@ public class MainFrame extends JFrame {
 
             currentPlayerHandInput = safeString(state.getCurrentPlayerHandInput());
             currentDealerCardInput = safeString(state.getCurrentDealerCardInput());
+            cashOutEnabled = state.isCashOutEnabled();
+
+            accumulatedKnownCards.clear();
+            String knownCards = safeString(state.getKnownCards());
+            if (!knownCards.isBlank()) {
+                try {
+                    accumulatedKnownCards.addAll(handParser.parseCardList(knownCards));
+                    validateAccumulatedShoeOrThrow();
+                } catch (Exception invalidCards) {
+                    accumulatedKnownCards.clear();
+                }
+            }
 
             betSizingConfig.setInitialBankroll(defaultIfZero(state.getConfigInitialBankroll(), betSizingConfig.getInitialBankroll()));
             betSizingConfig.setCurrentBankroll(defaultIfZero(state.getConfigCurrentBankroll(), betSizingConfig.getCurrentBankroll()));
@@ -1026,6 +1030,17 @@ public class MainFrame extends JFrame {
 
     private double defaultIfZero(double value, double fallback) {
         return Math.abs(value) < 0.0000001 ? fallback : value;
+    }
+
+    private static String cardsToText(List<Card> cards) {
+        StringBuilder sb = new StringBuilder();
+        for (Card card : cards) {
+            if (sb.length() > 0) {
+                sb.append(',');
+            }
+            sb.append(card);
+        }
+        return sb.toString();
     }
 
     private String safeString(String value) {

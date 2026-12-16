@@ -5,11 +5,26 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Properties;
 
 public class AppStateRepository {
 
-    private static final Path FILE = Path.of("blackjack-advisor-session.properties");
+    /*
+     * O ficheiro fica na pasta do utilizador (~/.blackjack-advisor/), e não na
+     * pasta de onde a app é lançada: assim as regras e a banca aparecem sempre,
+     * quer se corra pelo IntelliJ, por um .jar ou pela linha de comandos.
+     *
+     * O ficheiro antigo (blackjack-advisor-session.properties na pasta atual)
+     * é lido uma vez, se ainda não existir o novo.
+     */
+    private static final Path DIRECTORY = Path.of(System.getProperty("user.home"), ".blackjack-advisor");
+    private static final Path FILE = DIRECTORY.resolve("session.properties");
+    private static final Path LEGACY_FILE = Path.of("blackjack-advisor-session.properties");
+
+    public static Path getFile() {
+        return FILE;
+    }
 
     public void save(AppState state) {
         Properties p = new Properties();
@@ -33,6 +48,8 @@ public class AppStateRepository {
 
         put(p, "currentPlayerHandInput", state.getCurrentPlayerHandInput());
         put(p, "currentDealerCardInput", state.getCurrentDealerCardInput());
+        put(p, "knownCards", state.getKnownCards());
+        p.setProperty("cashOutEnabled", String.valueOf(state.isCashOutEnabled()));
 
         p.setProperty("configInitialBankroll", String.valueOf(state.getConfigInitialBankroll()));
         p.setProperty("configCurrentBankroll", String.valueOf(state.getConfigCurrentBankroll()));
@@ -55,20 +72,32 @@ public class AppStateRepository {
         p.setProperty("doublePushes", String.valueOf(state.getDoublePushes()));
         p.setProperty("splitRounds", String.valueOf(state.getSplitRounds()));
 
-        try (OutputStream out = Files.newOutputStream(FILE)) {
-            p.store(out, "Blackjack Advisor session state");
+        try {
+            Files.createDirectories(DIRECTORY);
+            // Escreve para um ficheiro temporário e só depois substitui:
+            // se a app morrer a meio da escrita, o ficheiro anterior fica intacto.
+            Path tmp = DIRECTORY.resolve("session.properties.tmp");
+            try (OutputStream out = Files.newOutputStream(tmp)) {
+                p.store(out, "Blackjack Advisor session state");
+            }
+            try {
+                Files.move(tmp, FILE, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (IOException atomicNotSupported) {
+                Files.move(tmp, FILE, StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (IOException e) {
             e.printStackTrace();
         }
     }
 
     public AppState load() {
-        if (!Files.exists(FILE)) {
+        Path source = Files.exists(FILE) ? FILE : (Files.exists(LEGACY_FILE) ? LEGACY_FILE : null);
+        if (source == null) {
             return null;
         }
 
         Properties p = new Properties();
-        try (InputStream in = Files.newInputStream(FILE)) {
+        try (InputStream in = Files.newInputStream(source)) {
             p.load(in);
         } catch (IOException e) {
             e.printStackTrace();
@@ -96,6 +125,8 @@ public class AppStateRepository {
 
         state.setCurrentPlayerHandInput(p.getProperty("currentPlayerHandInput", ""));
         state.setCurrentDealerCardInput(p.getProperty("currentDealerCardInput", ""));
+        state.setKnownCards(p.getProperty("knownCards", ""));
+        state.setCashOutEnabled(readBoolean(p, "cashOutEnabled", false));
 
         state.setConfigInitialBankroll(readDouble(p, "configInitialBankroll", 50.0));
         state.setConfigCurrentBankroll(readDouble(p, "configCurrentBankroll", 50.0));

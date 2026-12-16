@@ -20,6 +20,8 @@ public class AppState {
     private boolean hitSplitAcesAllowed = false;
     private boolean surrenderVsAceAllowed = true;
 
+    private String knownCards = "";
+    private boolean cashOutEnabled;
     private String currentPlayerHandInput;
     private String currentDealerCardInput;
 
@@ -322,5 +324,21 @@ public class AppState {
 
     public void setSurrenderVsAceAllowed(boolean surrenderVsAceAllowed) {
         this.surrenderVsAceAllowed = surrenderVsAceAllowed;
+    }
+
+    public String getKnownCards() {
+        return knownCards;
+    }
+
+    public void setKnownCards(String knownCards) {
+        this.knownCards = knownCards;
+    }
+
+    public boolean isCashOutEnabled() {
+        return cashOutEnabled;
+    }
+
+    public void setCashOutEnabled(boolean cashOutEnabled) {
+        this.cashOutEnabled = cashOutEnabled;
     }
 }

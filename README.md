@@ -13,6 +13,17 @@ java -cp out Main
 
 Requer Java 17+.
 
+## Como funciona
+
+1. **Ecrã de regras** (sempre o primeiro ao abrir): baralhos, S17/H17, pagamento do blackjack, hole card (peek / ENHC / OBO), double, split, DAS, surrender, re-split e hit em ases, cash out, e a configuração da banca (banca inicial, apostas mín./máx., ficha, vantagem mínima, % máxima da banca). Há perfis rápidos (casino português, Las Vegas, europeu sem hole card).
+2. **Mesa**: contagem (Hi-Lo ou cartas exatas), mão atual e jogada recomendada com o EV de cada ação, banca, próxima aposta, registo de resultados e estatísticas. O botão **Rules** no cabeçalho volta ao ecrã de regras.
+
+Tudo (regras, banca, estatísticas, contagem e cartas vistas) é gravado em `~/.blackjack-advisor/session.properties` a cada alteração e ao fechar, por isso a configuração mantém-se de uma vez para a outra, seja qual for a pasta de onde a app é lançada. Se existir o ficheiro antigo `blackjack-advisor-session.properties` na pasta atual, é lido uma vez.
+
+| Ecrã de regras | Mesa |
+|---|---|
+| ![Ecrã de regras](docs/screenshots/ecra-regras.png) | ![Mesa](docs/screenshots/mesa.png) |
+
 ## Verificações dos cálculos
 
 ```bash
