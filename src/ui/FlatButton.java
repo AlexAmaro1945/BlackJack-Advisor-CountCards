@@ -11,7 +11,7 @@ public class FlatButton extends JButton {
 
     public enum Style {
         PRIMARY(Theme.GOLD, Theme.GOLD_DARK),
-        SUCCESS(new Color(0x2E8B5E), Theme.TEXT),
+        SUCCESS(new Color(0x25764E), Theme.TEXT),
         DANGER(new Color(0xB2443B), Theme.TEXT),
         INFO(new Color(0x2F6EA8), Theme.TEXT),
         NEUTRAL(Theme.SURFACE_ALT, Theme.TEXT),

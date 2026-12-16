@@ -5,6 +5,8 @@ import javax.swing.border.Border;
 import javax.swing.border.EmptyBorder;
 import javax.swing.plaf.ColorUIResource;
 import javax.swing.plaf.FontUIResource;
+import javax.swing.plaf.metal.DefaultMetalTheme;
+import javax.swing.plaf.metal.MetalLookAndFeel;
 import java.awt.*;
 
 /*
@@ -58,6 +60,8 @@ public final class Theme {
      * (painéis, labels, campos de texto, diálogos). Chamar antes de criar a janela.
      */
     public static void install() {
+        // O tema normal do Metal pinta gradientes claros por cima das nossas cores
+        MetalLookAndFeel.setCurrentTheme(new DarkMetalTheme());
         try {
             UIManager.setLookAndFeel(UIManager.getCrossPlatformLookAndFeelClassName());
         } catch (Exception ignored) {
@@ -65,12 +69,21 @@ public final class Theme {
         }
 
         put("Panel.background", BACKGROUND);
-        put("OptionPane.background", SURFACE);
+        put("OptionPane.background", BACKGROUND);
         put("OptionPane.messageForeground", TEXT);
         put("Label.foreground", TEXT);
         put("CheckBox.background", SURFACE);
         put("CheckBox.foreground", TEXT);
 
+        // Botões dos diálogos em português, seja qual for a língua do Windows
+        UIManager.put("OptionPane.yesButtonText", "Sim");
+        UIManager.put("OptionPane.noButtonText", "Não");
+        UIManager.put("OptionPane.cancelButtonText", "Cancelar");
+        UIManager.put("OptionPane.okButtonText", "OK");
+
+        put("controlDkShadow", TEXT_MUTED);   // setas dos campos numéricos
+
+        UIManager.put("TextField.border", inputBorder());
         put("TextField.background", INPUT);
         put("TextField.foreground", TEXT);
         put("TextField.caretForeground", GOLD);
@@ -81,7 +94,7 @@ public final class Theme {
         put("FormattedTextField.foreground", TEXT);
         put("FormattedTextField.caretForeground", GOLD);
 
-        put("ComboBox.background", INPUT);
+        put("ComboBox.background", SURFACE_ALT);
         put("ComboBox.foreground", TEXT);
         put("ComboBox.selectionBackground", GOLD);
         put("ComboBox.selectionForeground", GOLD_DARK);
@@ -89,6 +102,8 @@ public final class Theme {
         put("List.background", INPUT);
         put("List.foreground", TEXT);
 
+        UIManager.put("ButtonUI", ThemeButtonUI.class.getName());
+        put("Button.disabledText", TEXT_DIM);
         put("Button.background", SURFACE_ALT);
         put("Button.foreground", TEXT);
         put("Button.select", BORDER);
@@ -98,6 +113,8 @@ public final class Theme {
         put("Viewport.background", BACKGROUND);
         put("ScrollBar.background", BACKGROUND);
         put("ScrollBar.thumb", BORDER);
+        put("ScrollBar.thumbHighlight", BORDER);
+        put("ScrollBar.thumbShadow", BORDER);
         put("ScrollBar.track", BACKGROUND);
         put("ToolTip.background", SURFACE_ALT);
         put("ToolTip.foreground", TEXT);
@@ -110,6 +127,58 @@ public final class Theme {
                 "ComboBox.font", "CheckBox.font", "OptionPane.messageFont",
                 "OptionPane.buttonFont", "List.font", "ToolTip.font", "Spinner.font"}) {
             UIManager.put(key, new FontUIResource(BODY));
+        }
+    }
+
+    /*
+     * Cores de base do Metal. Tudo o que não tem cor própria em install() (setas,
+     * barras, contornos, texto) sai daqui, e assim também fica claro sobre escuro.
+     */
+    private static class DarkMetalTheme extends DefaultMetalTheme {
+
+        @Override
+        public String getName() {
+            return "Blackjack Advisor";
+        }
+
+        @Override
+        protected ColorUIResource getPrimary1() {
+            return new ColorUIResource(GOLD);
+        }
+
+        @Override
+        protected ColorUIResource getPrimary2() {
+            return new ColorUIResource(BORDER);
+        }
+
+        @Override
+        protected ColorUIResource getPrimary3() {
+            return new ColorUIResource(BORDER);
+        }
+
+        @Override
+        protected ColorUIResource getSecondary1() {
+            return new ColorUIResource(BORDER);
+        }
+
+        @Override
+        protected ColorUIResource getSecondary2() {
+            return new ColorUIResource(BORDER);
+        }
+
+        @Override
+        protected ColorUIResource getSecondary3() {
+            return new ColorUIResource(SURFACE_ALT);
+        }
+
+        @Override
+        protected ColorUIResource getWhite() {
+            return new ColorUIResource(INPUT);
+        }
+
+        @Override
+        protected ColorUIResource getBlack() {
+            return new ColorUIResource(TEXT);
         }
     }
 

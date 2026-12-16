@@ -251,6 +251,13 @@ public class RulesPanel extends JPanel {
             planLabel.setText("<html><b>" + plan.method().getLabel() + "</b><br>"
                     + (flat ? "Aposta de " + plain(plan.minBet()) : "Apostas de " + plain(plan.minBet()) + " a " + plain(plan.maxBet()))
                     + " €, com vantagem a partir de " + plain(plan.minEdgePercent()) + "%</html>");
+            if (plan.minBet() > parse(bankrollField, "Banca inicial") * plan.maxFractionOfBankroll() + 1e-9) {
+                planNoteLabel.setText("<html>⚠ Com esta banca a app manda sempre esperar: a aposta mínima passa o limite de "
+                        + plain(plan.maxFractionOfBankroll() * 100.0)
+                        + "% por mão. Abre o método de aposta e carrega em \"Usar os sugeridos\".</html>");
+                planNoteLabel.setForeground(Theme.WARNING);
+                return;
+            }
             boolean risky = !advisor.warnings(plan).isEmpty();
             String risk = "Risco de a banca cair para metade: "
                     + BettingAdvisor.chance(advisor.risk(plan).halfLossChance()) + ".";
