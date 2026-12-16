@@ -108,6 +108,7 @@ public class CasinoProfileRepository {
             p.setProperty(key + "maxSplitHands", String.valueOf(rules.getMaxSplitHands()));
             p.setProperty(key + "resplitAcesAllowed", String.valueOf(rules.isResplitAcesAllowed()));
             p.setProperty(key + "hitSplitAcesAllowed", String.valueOf(rules.isHitSplitAcesAllowed()));
+            p.setProperty(key + "insuranceAllowed", String.valueOf(rules.isInsuranceAllowed()));
             p.setProperty(key + "minBet", String.valueOf(profile.minBet()));
             p.setProperty(key + "maxBet", String.valueOf(profile.maxBet()));
             p.setProperty(key + "chipStep", String.valueOf(profile.chipStep()));
@@ -174,6 +175,8 @@ public class CasinoProfileRepository {
         rules.setMaxSplitHands(Integer.parseInt(required(p, key + "maxSplitHands")));
         rules.setResplitAcesAllowed(Boolean.parseBoolean(required(p, key + "resplitAcesAllowed")));
         rules.setHitSplitAcesAllowed(Boolean.parseBoolean(required(p, key + "hitSplitAcesAllowed")));
+        // Os perfis criados antes de existir esta opção contavam com seguro
+        rules.setInsuranceAllowed(Boolean.parseBoolean(p.getProperty(key + "insuranceAllowed", "true")));
 
         return new CasinoProfile(
                 required(p, key + "id"),

@@ -17,6 +17,7 @@ import model.HandAnalysisResult;
 import model.HandLogEntry;
 import model.HoleCardRule;
 import model.RoundOutlook;
+import model.InsuranceOffer;
 import model.Rules;
 import model.Shoe;
 import model.SessionSettlement;
@@ -127,6 +128,15 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
     private BetDecision handIndication;
     private boolean fixIndicationWhenReady = false;
     private boolean handEnded = false;
+
+    /*
+     * Seguro proposto na mão em curso (null = não há). Acompanha as cartas que
+     * vão sendo escritas até o utilizador mexer no seguro, pedir carta ou
+     * terminar a mão. Depois de registado o resultado não volta a ser proposto.
+     */
+    private InsuranceOffer handInsurance;
+    private boolean insuranceFixed = false;
+    private boolean handSettled = false;
     private long appliedGeneration = -1;
 
     private HandAnalysisResult lastAnalysis;
@@ -349,6 +359,7 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
         to.setMaxSplitHands(from.getMaxSplitHands());
         to.setResplitAcesAllowed(from.isResplitAcesAllowed());
         to.setHitSplitAcesAllowed(from.isHitSplitAcesAllowed());
+        to.setInsuranceAllowed(from.isInsuranceAllowed());
     }
 
     /*
@@ -489,11 +500,6 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
 
         String chartText = String.format(Locale.US, "%s (TC %+.1f, %s)",
                 chart.action(), input.trueCount(), chart.reason());
-        if (upRank == 1) {
-            chartText += deviationEngine.shouldTakeInsurance(input.trueCount())
-                    ? " · seguro: SIM (TC >= +3)"
-                    : " · seguro: não";
-        }
         result.setChart(chart.action(), chartText);
 
         return new CalculationOutput(outlook, result, null);
@@ -537,6 +543,7 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
             countPanel.updateAnalysis(output.analysis());
         }
         lastAnalysis = output.analysis();
+        updateHandInsurance(input);
 
         recalculateBetRecommendation();
         appliedGeneration = input.generation();
@@ -548,6 +555,27 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
 
         // Depois de atualizar a aposta, porque a avaliação depende do valor em jogo
         evaluateCashOutOffer(lastAnalysis);
+    }
+
+    private void updateHandInsurance(CalculationInput input) {
+        boolean dealerAce = input.dealerUpCard() != null && input.dealerUpCard().isAce();
+        if (handSettled || !input.rules().isInsuranceAllowed()) {
+            handInsurance = null;
+        } else if (!handEnded && (!dealerAce || input.playerHand() == null)) {
+            // Corrigiu a mão: afinal não há Ás
+            handInsurance = null;
+            insuranceFixed = false;
+        } else if (!handEnded && !insuranceFixed && lastAnalysis != null && lastAnalysis.getInsurance() != null) {
+            handInsurance = lastAnalysis.getInsurance();
+        }
+    }
+
+    /*
+     * O utilizador mudou o valor posto no seguro.
+     */
+    public void onInsuranceChanged() {
+        insuranceFixed = true;
+        countPanel.updateInsurance(handInsurance, rules.getBlackjackPayout());
     }
 
     /*
@@ -647,6 +675,8 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
         handIndication = null;
         fixIndicationWhenReady = false;
         handEnded = false;
+        handInsurance = null;
+        insuranceFixed = false;
         countPanel.resetBetChoice();
     }
 
@@ -746,6 +776,7 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
         try {
             this.currentPlayerHandInput = playerHandInput != null ? playerHandInput.trim() : "";
             this.currentDealerCardInput = dealerCardInput != null ? dealerCardInput.trim() : "";
+            handSettled = false;
             updateApplicationState();
             if (!currentPlayerHandInput.isEmpty()) {
                 if (handEnded) {
@@ -805,7 +836,8 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
             this.currentDealerCardInput = "";
             this.currentCashOutInput = "";
             // A indicação mantém-se até o resultado ser registado
-            this.handEnded = handIndication != null || fixIndicationWhenReady;
+            this.handEnded = handIndication != null || fixIndicationWhenReady || handInsurance != null;
+            this.handSettled = false;
 
             countPanel.clearCurrentHandInputs();
             updateApplicationState();
@@ -993,6 +1025,7 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
         registerRound(
                 bet -> settlementFactory.single(bet, type, rules.getBlackjackPayout()),
                 resultLabel(type),
+                List.of(type),
                 stakeText);
     }
 
@@ -1002,6 +1035,7 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
         registerRound(
                 bet -> settlementFactory.split(bet, first, second),
                 "Split: " + resultLabel(first) + " / " + resultLabel(second),
+                List.of(first, second),
                 stakeText);
     }
 
@@ -1012,10 +1046,13 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
      *   que o utilizador diz que apostou;
      * - sem aposta: a banca não muda;
      * - nos dois casos compara-se o valor com o que o método mandava para
-     *   essa mão, para saber de que lado da banca conta (ver BetCheck).
+     *   essa mão, para saber de que lado da banca conta (ver BetCheck);
+     * - o seguro é julgado à parte: tomá-lo conta como jogar bem só se a app
+     *   o recomendava.
      */
     private void registerRound(DoubleFunction<SessionSettlement> settlementForBet,
                                String result,
+                               List<WagerResultType> results,
                                String stakeText) {
         if (appliedGeneration < 0) {
             showWarning("A app ainda está a calcular a indicação desta mão. Tenta outra vez dentro de momentos.");
@@ -1034,10 +1071,57 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
                 ? indication.getRecommendedBet()
                 : betSizingConfig.getMinBet();
 
+        InsuranceOffer offer = handInsurance;
+        double insuranceStake = 0.0;
+        if (offer != null) {
+            Double typedInsurance = parseStakeOrNull(countPanel.getInsuranceText());
+            if (typedInsurance == null) {
+                showWarning("O valor do seguro não é válido. Escreve um número, ou 0 se não o tomaste.");
+                return;
+            }
+            if (typedInsurance > InsuranceOffer.maxStake(typedStake) + 0.005) {
+                showWarning(stake == null
+                        ? "Não apostaste nesta mão, por isso não pode haver seguro. Põe 0 no seguro."
+                        : "O seguro não pode passar de metade da aposta.");
+                return;
+            }
+            insuranceStake = typedInsurance;
+        }
+
+        // Só interessa saber se o dealer tinha blackjack quando há um seguro a pagar, real ou de referência
+        boolean referenceInsured = offer != null && offer.recommended() && indication.shouldPlay();
+        boolean dealerBlackjack = false;
+        if (insuranceStake > 0 || referenceInsured) {
+            Boolean known = offer.dealerBlackjack(results);
+            if (known == null) {
+                int answer = JOptionPane.showConfirmDialog(this,
+                        "O dealer tinha blackjack?\nÉ para saber se o seguro foi pago.",
+                        "Seguro", JOptionPane.YES_NO_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE);
+                if (answer != JOptionPane.YES_OPTION && answer != JOptionPane.NO_OPTION) {
+                    return;
+                }
+                known = answer == JOptionPane.YES_OPTION;
+            }
+            dealerBlackjack = known;
+        }
+
         SessionSettlement real = stake == null ? null : settlementForBet.apply(stake);
         SessionSettlement reference = settlementForBet.apply(referenceBet);
-        BetCheck check = BetCheck.of(indication.shouldPlay(), referenceBet, typedStake);
+        if (referenceInsured) {
+            reference = settlementFactory.withExtraProfit(reference,
+                    settlementFactory.insuranceProfit(InsuranceOffer.maxStake(referenceBet), dealerBlackjack));
+        }        BetCheck check = BetCheck.of(indication.shouldPlay(), referenceBet, typedStake);
         betComparison.register(check, indication.shouldPlay(), reference, real);
+        if (real != null && offer != null) {
+            Double insuranceProfit = insuranceStake > 0
+                    ? (Double) settlementFactory.insuranceProfit(insuranceStake, dealerBlackjack) : null;
+            betComparison.registerInsurance(offer.recommended(), insuranceProfit);
+            if (insuranceProfit != null) {
+                real = settlementFactory.withExtraProfit(real, insuranceProfit);
+                result += String.format(Locale.US, " · seguro %+.2f € (%s)", insuranceProfit,
+                        offer.recommended() ? "bem" : "mal");
+            }
+        }
         if (real != null) {
             sessionStats.registerSettlement(indication.getPlayerEdgePercent(), stake, real);
         }
@@ -1055,6 +1139,7 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
                 profile == null ? "" : profile.name()));
 
         clearHandIndication();
+        handSettled = true;
         recalculateBetRecommendation();
         refreshBankrollPanel();
         savePersistedState();
@@ -1103,6 +1188,7 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
                 handIndication != null ? handIndication : lastBetDecision,
                 handIndication != null
         );
+        countPanel.updateInsurance(handInsurance, rules.getBlackjackPayout());
         countPanel.updateComparison(sessionStats, betComparison);
     }
 
@@ -1126,6 +1212,7 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
         currentDealerCardInput = "";
         currentCashOutInput = "";
         accumulatedKnownCards.clear();
+        handSettled = false;
         clearHandIndication();
 
         countPanel.clearCurrentHandInputs();
@@ -1177,6 +1264,7 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
         state.setResplitAcesAllowed(rules.isResplitAcesAllowed());
         state.setHitSplitAcesAllowed(rules.isHitSplitAcesAllowed());
         state.setSurrenderVsAceAllowed(rules.isSurrenderVsAceAllowed());
+        state.setInsuranceAllowed(rules.isInsuranceAllowed());
 
         state.setCurrentPlayerHandInput(currentPlayerHandInput);
         state.setCurrentDealerCardInput(currentDealerCardInput);
@@ -1236,6 +1324,7 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
             rules.setResplitAcesAllowed(state.isResplitAcesAllowed());
             rules.setHitSplitAcesAllowed(state.isHitSplitAcesAllowed());
             rules.setSurrenderVsAceAllowed(state.isSurrenderVsAceAllowed());
+            rules.setInsuranceAllowed(state.isInsuranceAllowed());
 
             manualDecksRemaining = state.getManualDecksRemaining() > 0.0
                     ? state.getManualDecksRemaining()

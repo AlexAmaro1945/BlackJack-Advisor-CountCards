@@ -1,5 +1,6 @@
 package strategy;
 
+import model.InsuranceOffer;
 import model.SessionSettlement;
 import model.WagerResultType;
 
@@ -35,6 +36,22 @@ public class SettlementFactory {
                 left.getDoublePushes() + right.getDoublePushes(),
                 1
         );
+    }
+
+    /*
+     * Lucro do seguro: paga 2:1 se o dealer tiver blackjack, senão perde-se.
+     */
+    public double insuranceProfit(double insuranceStake, boolean dealerBlackjack) {
+        return dealerBlackjack ? insuranceStake * InsuranceOffer.PAYOUT : -insuranceStake;
+    }
+
+    /*
+     * A mesma ronda com mais este lucro. O seguro não conta como mão ganha ou perdida.
+     */
+    public SessionSettlement withExtraProfit(SessionSettlement s, double extra) {
+        return new SessionSettlement(s.getDescription(), s.getNetProfit() + extra, s.getResolvedHands(),
+                s.getWins(), s.getLosses(), s.getPushes(), s.getBlackjacks(),
+                s.getDoubleWins(), s.getDoubleLosses(), s.getDoublePushes(), s.getSplitRounds());
     }
 
     private WagerResultType asSplitResult(WagerResultType type) {

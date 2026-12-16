@@ -15,7 +15,7 @@ Requer Java 17+.
 
 ## Como funciona
 
-1. **Ecrã inicial** (sempre o primeiro ao abrir): o perfil do casino, o método de jogo (contagem Hi-Lo ou cartas exatas) e as regras: baralhos, S17/H17, pagamento do blackjack, hole card (peek / ENHC / OBO), double, split, DAS, surrender, re-split e hit em ases, cash out, a banca inicial, os limites da mesa e o método de aposta. Há regras de partida (casino português, Las Vegas, europeu sem hole card) e a opção de começar uma banca nova.
+1. **Ecrã inicial** (sempre o primeiro ao abrir): o perfil do casino, o método de jogo (contagem Hi-Lo ou cartas exatas) e as regras: baralhos, S17/H17, pagamento do blackjack, hole card (peek / ENHC / OBO), double, split, DAS, surrender, seguro, re-split e hit em ases, cash out, a banca inicial, os limites da mesa e o método de aposta. Há regras de partida (casino português, Las Vegas, europeu sem hole card) e a opção de começar uma banca nova.
 2. **Mesa**: contagem (Hi-Lo ou cartas exatas), mão atual e jogada recomendada com o EV de cada ação, banca, próxima aposta, registo de resultados e estatísticas. O botão **Rules** no cabeçalho volta ao ecrã inicial.
 
 ### Perfis de casino
@@ -41,6 +41,12 @@ Em **Registar resultado** o campo **Apostei** já vem com o valor que a app mand
 - **Jogar bem**: apostaste o valor certo no momento certo, como o método manda;
 - **Jogar mal**: apostaste a mais, a menos, ou quando devias esperar;
 - **Total**: a tua banca real. O lucro total é a soma dos outros dois. Uma mão sem aposta não mexe em nenhuma. O cartão **As tuas apostas** mostra os pormenores e a banca que terias se seguisses sempre o método. A indicação da app fica fixa quando mudas o valor ou analisas a mão, para as cartas dessa mão não a alterarem.
+
+### Seguro
+
+A regra **Seguro (insurance)** liga-se ou desliga-se nas regras da mesa e fica guardada no perfil do casino. Paga 2:1 e custa até metade da aposta. Quando o dealer mostra Ás, a análise diz se deves tomar ou recusar, com a probabilidade e o EV: compensa quando há mais de 1/3 de hipóteses de a outra carta do dealer ser um 10. Nas cartas exatas usa as cartas que faltam no sapato; na contagem Hi-Lo usa o sapato estimado, o que dá cerca de TC +3 com 6 ou 8 baralhos. Com blackjack e pagamento 3:2, é a mesma decisão do *even money*.
+
+Em **Registar resultado** aparece então o quadro do seguro: escreve quanto puseste, ou carrega em **Metade**. O seguro é julgado à parte da aposta principal: se a app o recomendava, o lucro vai para jogar bem; se não, para jogar mal. Se o resultado da mão não chegar para saber se o seguro foi pago, a app pergunta se o dealer tinha blackjack.
 
 ## Verificações dos cálculos
 

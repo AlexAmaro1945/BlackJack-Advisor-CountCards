@@ -58,6 +58,7 @@ public class AppStateRepository {
         p.setProperty("resplitAcesAllowed", String.valueOf(state.isResplitAcesAllowed()));
         p.setProperty("hitSplitAcesAllowed", String.valueOf(state.isHitSplitAcesAllowed()));
         p.setProperty("surrenderVsAceAllowed", String.valueOf(state.isSurrenderVsAceAllowed()));
+        p.setProperty("insuranceAllowed", String.valueOf(state.isInsuranceAllowed()));
 
         put(p, "currentPlayerHandInput", state.getCurrentPlayerHandInput());
         put(p, "currentDealerCardInput", state.getCurrentDealerCardInput());
@@ -96,6 +97,12 @@ public class AppStateRepository {
             p.setProperty("check." + check.name(), String.valueOf(comparison.getCount(check)));
         }
         p.setProperty("alwaysMethodProfit", String.valueOf(comparison.getAlwaysMethodProfit()));
+
+        BetComparison.Insurance insurance = comparison.getInsurance();
+        p.setProperty("insurance.good", String.valueOf(insurance.getGood()));
+        p.setProperty("insurance.bad", String.valueOf(insurance.getBad()));
+        p.setProperty("insurance.missed", String.valueOf(insurance.getMissed()));
+        p.setProperty("insurance.profit", String.valueOf(insurance.getProfit()));
 
         List<HandLogEntry> hands = state.getHandLog();
         p.setProperty("hand.count", String.valueOf(hands.size()));
@@ -156,6 +163,7 @@ public class AppStateRepository {
         state.setResplitAcesAllowed(readBoolean(p, "resplitAcesAllowed", false));
         state.setHitSplitAcesAllowed(readBoolean(p, "hitSplitAcesAllowed", false));
         state.setSurrenderVsAceAllowed(readBoolean(p, "surrenderVsAceAllowed", true));
+        state.setInsuranceAllowed(readBoolean(p, "insuranceAllowed", true));
 
         state.setCurrentPlayerHandInput(p.getProperty("currentPlayerHandInput", ""));
         state.setCurrentDealerCardInput(p.getProperty("currentDealerCardInput", ""));
@@ -205,6 +213,11 @@ public class AppStateRepository {
                 comparison.setCount(check, readInt(p, "check." + check.name(), 0));
             }
             comparison.setAlwaysMethodProfit(readDouble(p, "alwaysMethodProfit", 0.0));
+            comparison.getInsurance().restore(
+                    readInt(p, "insurance.good", 0),
+                    readInt(p, "insurance.bad", 0),
+                    readInt(p, "insurance.missed", 0),
+                    readDouble(p, "insurance.profit", 0.0));
         } else {
             convertOldComparison(p, state);
         }

@@ -108,6 +108,7 @@ public class RulesPanel extends JPanel {
     private final ToggleSwitch surrenderVsAceSwitch = new ToggleSwitch(true);
     private final ToggleSwitch resplitAcesSwitch = new ToggleSwitch(false);
     private final ToggleSwitch hitSplitAcesSwitch = new ToggleSwitch(false);
+    private final ToggleSwitch insuranceSwitch = new ToggleSwitch(true);
     private final ToggleSwitch cashOutSwitch = new ToggleSwitch(false);
 
     private final JTextField bankrollField = Theme.textField("50", 7);
@@ -305,6 +306,7 @@ public class RulesPanel extends JPanel {
         surrenderVsAceSwitch.setEnabled(rules.isSurrenderAllowed());
         resplitAcesSwitch.setSelected(rules.isResplitAcesAllowed());
         hitSplitAcesSwitch.setSelected(rules.isHitSplitAcesAllowed());
+        insuranceSwitch.setSelected(rules.isInsuranceAllowed());
         cashOutSwitch.setSelected(cashOutEnabled);
 
         minBetField.setText(plain(minBet));
@@ -401,6 +403,7 @@ public class RulesPanel extends JPanel {
         r = addRow(rows, r, "Double depois de split (DAS)", null, dasSwitch);
         r = addRow(rows, r, "Surrender (desistir)", "Perdes metade da aposta", surrenderSwitch);
         r = addRow(rows, r, "Surrender também contra Ás", "Em Portugal o \"desistir\" não é permitido vs Ás", surrenderVsAceSwitch);
+        r = addRow(rows, r, "Seguro (insurance)", "Com Ás do dealer: até metade da aposta, paga 2:1. Inclui o even money", insuranceSwitch);
         r = addRow(rows, r, "Re-split de ases", null, resplitAcesSwitch);
         addRow(rows, r, "Pedir carta em ases separados", null, hitSplitAcesSwitch);
 
@@ -536,6 +539,7 @@ public class RulesPanel extends JPanel {
         surrenderVsAceSwitch.setEnabled(true);
         resplitAcesSwitch.setSelected(false);
         hitSplitAcesSwitch.setSelected(false);
+        insuranceSwitch.setSelected(true);
     }
 
     private void presetVegas() {
@@ -551,6 +555,7 @@ public class RulesPanel extends JPanel {
         surrenderVsAceSwitch.setEnabled(true);
         resplitAcesSwitch.setSelected(true);
         hitSplitAcesSwitch.setSelected(false);
+        insuranceSwitch.setSelected(true);
     }
 
     private void presetEuropean() {
@@ -565,6 +570,7 @@ public class RulesPanel extends JPanel {
         surrenderVsAceSwitch.setEnabled(false);
         resplitAcesSwitch.setSelected(false);
         hitSplitAcesSwitch.setSelected(false);
+        insuranceSwitch.setSelected(true);
     }
 
     // ---------------------------------------------------------------------
@@ -613,6 +619,7 @@ public class RulesPanel extends JPanel {
         rules.setMaxSplitHands(splitControl.getSelected());
         rules.setResplitAcesAllowed(resplitAcesSwitch.isSelected());
         rules.setHitSplitAcesAllowed(hitSplitAcesSwitch.isSelected());
+        rules.setInsuranceAllowed(insuranceSwitch.isSelected());
 
         return rules;
     }

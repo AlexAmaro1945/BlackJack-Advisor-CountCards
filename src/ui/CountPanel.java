@@ -12,6 +12,7 @@ import model.CalculationMode;
 import model.DoubleRule;
 import model.HandAnalysisResult;
 import model.HoleCardRule;
+import model.InsuranceOffer;
 import model.Rules;
 import model.SessionStats;
 import model.WagerResultType;
@@ -101,6 +102,14 @@ public class CountPanel extends JPanel {
     private JLabel betEffectLabel;
     private boolean betChoiceTouched = false; // o utilizador já mexeu nesta mão
     private boolean syncingBetChoice = false;
+
+    // --- Seguro da mão em curso (só aparece quando o dealer mostra Ás) ---
+    private JPanel insurancePanel;
+    private JLabel insuranceIndicationLabel;
+    private JTextField insuranceField;
+    private JLabel insuranceEffectLabel;
+    private boolean syncingInsurance = false;
+    private JLabel insuranceStatsLabel;
 
     // --- Comparação: segundo o método ou fora dele ---
     private JLabel methodProfitLabel;
@@ -220,6 +229,9 @@ public class CountPanel extends JPanel {
         }
         if (rules.isSurrenderAllowed()) {
             sb.append(rules.isSurrenderVsAceAllowed() ? "  ·  Surrender" : "  ·  Surrender (exc. Ás)");
+        }
+        if (!rules.isInsuranceAllowed()) {
+            sb.append("  ·  Sem seguro");
         }
         rulesSummaryLabel.setText(sb.toString());
     }
@@ -639,9 +651,118 @@ public class CountPanel extends JPanel {
         betEffectLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_DIM);
         gbc.insets = new Insets(6, 0, 12, 0);
         content.add(betEffectLabel, gbc);
+
+        insurancePanel = buildInsurancePanel();
+        insurancePanel.setVisible(false);
+        content.add(insurancePanel, gbc);
         return content;
     }
 
+    private JPanel buildInsurancePanel() {
+        RoundedPanel panel = new RoundedPanel(Theme.SURFACE_ALT, Theme.BORDER, 14);
+        panel.setLayout(new GridBagLayout());
+        panel.setBorder(new EmptyBorder(10, 12, 10, 12));
+        GridBagConstraints gbc = vertical();
+
+        insuranceIndicationLabel = Theme.label(" ", Theme.BODY_BOLD, Theme.TEXT);
+        panel.add(insuranceIndicationLabel, gbc);
+
+        insuranceField = Theme.textField("0", 5);
+        insuranceField.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                onInsuranceTouched();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                onInsuranceTouched();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                onInsuranceTouched();
+            }
+        });
+        FlatButton halfButton = new FlatButton("Metade", FlatButton.Style.NEUTRAL);
+        halfButton.setToolTipText("Põe no seguro metade do que apostaste");
+        halfButton.addActionListener(e -> {
+            Double stake = MainFrame.parseStakeOrNull(getStakeText());
+            if (stake != null) {
+                insuranceField.setText(BettingAdvisor.number(InsuranceOffer.maxStake(stake)));
+            }
+        });
+
+        JPanel row = Theme.transparent(new BorderLayout(8, 0));
+        row.add(Theme.label("<html>Pus no seguro (€)<br><font size='2'>0 = não tomei</font></html>",
+                Theme.SMALL_BOLD, Theme.TEXT_MUTED), BorderLayout.CENTER);
+        JPanel amount = Theme.transparent(new BorderLayout(6, 0));
+        amount.add(insuranceField, BorderLayout.CENTER);
+        amount.add(halfButton, BorderLayout.EAST);
+        row.add(amount, BorderLayout.EAST);
+        gbc.insets = new Insets(8, 0, 0, 0);
+        panel.add(row, gbc);
+
+        insuranceEffectLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_MUTED);
+        gbc.insets = new Insets(6, 0, 0, 0);
+        panel.add(insuranceEffectLabel, gbc);
+        return panel;
+    }
+
+    private void onInsuranceTouched() {
+        if (!syncingInsurance) {
+            mainFrame.onInsuranceChanged();
+        }
+    }
+
+    public String getInsuranceText() {
+        return insuranceField.getText();
+    }
+
+    /*
+     * offer = null esconde o seguro (não há Ás, ou a mesa não o tem).
+     */
+    public void updateInsurance(InsuranceOffer offer, double blackjackPayout) {
+        boolean show = offer != null;
+        if (insurancePanel.isVisible() != show) {
+            insurancePanel.setVisible(show);
+            insurancePanel.getParent().revalidate();
+        }
+        if (!show) {
+            return;
+        }
+
+        boolean evenMoney = offer.playerBlackjack() && Math.abs(blackjackPayout - 1.5) < 1e-9;
+        insuranceIndicationLabel.setText((evenMoney ? "Even money: " : "Seguro: ")
+                + (offer.recommended() ? "a app diz tomar" : "a app diz recusar"));
+        insuranceIndicationLabel.setForeground(offer.recommended() ? Theme.POSITIVE : Theme.WARNING);
+
+        Double stake = MainFrame.parseStakeOrNull(getStakeText());
+        Double insurance = MainFrame.parseStakeOrNull(getInsuranceText());
+        String text;
+        Color color = Theme.TEXT_MUTED;
+        if (insurance == null) {
+            text = "Valor inválido: escreve um número, ou 0.";
+            color = Theme.NEGATIVE;
+        } else if (stake != null && insurance > InsuranceOffer.maxStake(stake) + 0.005) {
+            text = stake == 0 ? "Sem aposta não há seguro." : "O máximo é metade da aposta: "
+                    + formatMoney(InsuranceOffer.maxStake(stake)) + ".";
+            color = Theme.NEGATIVE;
+        } else if (insurance > 0) {
+            text = offer.recommended() ? "✓ Jogar bem: tomar o seguro" : "Jogar mal: devias recusar o seguro";
+            color = offer.recommended() ? Theme.POSITIVE : Theme.WARNING;
+            if (evenMoney) {
+                text += ".<br>Se recebeste 1:1 logo, carrega em Blackjack!";
+            }
+        } else if (stake != null && stake == 0) {
+            text = "Não apostaste: não há seguro a tomar.";
+        } else {
+            text = offer.recommended() ? "Estás a recusar, e devias tomar" : "✓ Jogar bem: recusar o seguro";
+            color = offer.recommended() ? Theme.WARNING : Theme.POSITIVE;
+        }
+        insuranceEffectLabel.setText("<html>" + text + "</html>");
+        insuranceEffectLabel.setForeground(color);
+    }
     private void onBetChoiceTouched() {
         if (!syncingBetChoice) {
             betChoiceTouched = true;
@@ -676,6 +797,12 @@ public class CountPanel extends JPanel {
         content.add(deviationCountsLabel, gbc);
         content.add(deviationTypesLabel, gbc);
         content.add(deviationSkippedLabel, gbc);
+
+        insuranceStatsLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_MUTED);
+        insuranceStatsLabel.setToolTipText("O lucro dos seguros já está incluído em jogar bem e jogar mal");
+        insuranceStatsLabel.setVisible(false);
+        gbc.insets = new Insets(14, 0, 0, 0);
+        content.add(insuranceStatsLabel, gbc);
 
         gbc.insets = new Insets(16, 0, 0, 0);
         content.add(Theme.label("Se seguisses sempre o método, a banca seria", Theme.SMALL, Theme.TEXT_MUTED), gbc);
@@ -1063,14 +1190,14 @@ public class CountPanel extends JPanel {
         String chart = result.getChartDescription();
         chartLabel.setText(chart == null ? " " : "Tabela de estratégia: " + chart);
 
-        if (result.hasInsurance()) {
-            double ev = result.getInsuranceEv();
+        InsuranceOffer insurance = result.getInsurance();
+        if (insurance != null) {
             insuranceLabel.setText(String.format(Locale.US,
-                    "Seguro: %s  (10 na hole card %.1f%%, EV %+.3f)",
-                    ev > 0 ? "TOMAR" : "não tomar",
-                    result.getInsuranceTenProbability() * 100.0,
-                    ev));
-            insuranceLabel.setForeground(ev > 0 ? Theme.POSITIVE : Theme.INFO);
+                    "Seguro: %s  (%.1f%% de o dealer ter 10, precisa de 33.3%%; EV %+.3f)",
+                    insurance.recommended() ? "TOMAR" : "recusar",
+                    insurance.tenProbability() * 100.0,
+                    insurance.evPerUnit()));
+            insuranceLabel.setForeground(insurance.recommended() ? Theme.POSITIVE : Theme.INFO);
         } else {
             insuranceLabel.setText(" ");
         }
@@ -1161,6 +1288,12 @@ public class CountPanel extends JPanel {
      */
     public void resetBetChoice() {
         betChoiceTouched = false;
+        syncingInsurance = true;
+        try {
+            insuranceField.setText("0");
+        } finally {
+            syncingInsurance = false;
+        }
     }
 
     /*
@@ -1220,6 +1353,11 @@ public class CountPanel extends JPanel {
                 + "  ·  a menos: " + comparison.getCount(BetCheck.UNDER)
                 + "  ·  devias esperar: " + comparison.getCount(BetCheck.SHOULD_WAIT));
         deviationSkippedLabel.setText("Não apostaste e devias: " + comparison.getCount(BetCheck.SKIPPED));
+
+        BetComparison.Insurance insurance = comparison.getInsurance();
+        insuranceStatsLabel.setVisible(!insurance.isEmpty());
+        insuranceStatsLabel.setText("<html>Seguros: " + signedMoney(insurance.getProfit()) + "<br>bem " + insurance.getGood()
+                + "  ·  mal " + insurance.getBad() + "  ·  devias ter tomado " + insurance.getMissed() + "</html>");
 
         double always = comparison.getAlwaysMethodProfit();
         alwaysMethodLabel.setText(formatMoney(initial + always) + "  (" + signedMoney(always) + ")");

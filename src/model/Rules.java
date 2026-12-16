@@ -13,6 +13,7 @@ package model;
  * - restrição de double (qualquer, 9-11, 10-11)
  * - número máximo de mãos por split (2 = sem re-split)
  * - re-split de ases e hit em ases separados
+ * - seguro com Ás à vista (até metade da aposta, paga 2:1)
  */
 public class Rules {
 
@@ -28,6 +29,7 @@ public class Rules {
     private int maxSplitHands = 4;
     private boolean resplitAcesAllowed = false;
     private boolean hitSplitAcesAllowed = false;
+    private boolean insuranceAllowed = true;
 
     public Rules(int numberOfDecks,
                  boolean dealerHitsSoft17,
@@ -52,6 +54,7 @@ public class Rules {
         copy.maxSplitHands = maxSplitHands;
         copy.resplitAcesAllowed = resplitAcesAllowed;
         copy.hitSplitAcesAllowed = hitSplitAcesAllowed;
+        copy.insuranceAllowed = insuranceAllowed;
         return copy;
     }
 
@@ -66,7 +69,8 @@ public class Rules {
                 && doubleRule == other.doubleRule
                 && maxSplitHands == other.maxSplitHands
                 && resplitAcesAllowed == other.resplitAcesAllowed
-                && hitSplitAcesAllowed == other.hitSplitAcesAllowed;
+                && hitSplitAcesAllowed == other.hitSplitAcesAllowed
+                && insuranceAllowed == other.insuranceAllowed;
     }
 
     public int getNumberOfDecks() {
@@ -162,5 +166,13 @@ public class Rules {
 
     public void setHitSplitAcesAllowed(boolean hitSplitAcesAllowed) {
         this.hitSplitAcesAllowed = hitSplitAcesAllowed;
+    }
+
+    public boolean isInsuranceAllowed() {
+        return insuranceAllowed;
+    }
+
+    public void setInsuranceAllowed(boolean insuranceAllowed) {
+        this.insuranceAllowed = insuranceAllowed;
     }
 }

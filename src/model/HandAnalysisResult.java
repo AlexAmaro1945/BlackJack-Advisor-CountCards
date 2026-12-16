@@ -19,8 +19,7 @@ public class HandAnalysisResult {
     private final Action bestAction;
     private final String engineDescription;
 
-    private Double insuranceTenProbability;
-    private Double insuranceEv;
+    private InsuranceOffer insurance;
     private Action chartAction;
     private String chartDescription;
     private String note;
@@ -49,21 +48,15 @@ public class HandAnalysisResult {
         return engineDescription;
     }
 
-    public boolean hasInsurance() {
-        return insuranceEv != null;
+    /*
+     * null = não há seguro nesta mão.
+     */
+    public InsuranceOffer getInsurance() {
+        return insurance;
     }
 
-    public Double getInsuranceTenProbability() {
-        return insuranceTenProbability;
-    }
-
-    public Double getInsuranceEv() {
-        return insuranceEv;
-    }
-
-    public void setInsurance(double tenProbability, double evPerUnit) {
-        this.insuranceTenProbability = tenProbability;
-        this.insuranceEv = evPerUnit;
+    public void setInsurance(InsuranceOffer insurance) {
+        this.insurance = insurance;
     }
 
     public Action getChartAction() {

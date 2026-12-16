@@ -25,6 +25,7 @@ public class AppState {
     private boolean resplitAcesAllowed = false;
     private boolean hitSplitAcesAllowed = false;
     private boolean surrenderVsAceAllowed = true;
+    private boolean insuranceAllowed = true;
 
     private String knownCards = "";
     private boolean cashOutEnabled;
@@ -383,6 +384,14 @@ public class AppState {
 
     public void setHitSplitAcesAllowed(boolean hitSplitAcesAllowed) {
         this.hitSplitAcesAllowed = hitSplitAcesAllowed;
+    }
+
+    public boolean isInsuranceAllowed() {
+        return insuranceAllowed;
+    }
+
+    public void setInsuranceAllowed(boolean insuranceAllowed) {
+        this.insuranceAllowed = insuranceAllowed;
     }
 
     public boolean isSurrenderVsAceAllowed() {

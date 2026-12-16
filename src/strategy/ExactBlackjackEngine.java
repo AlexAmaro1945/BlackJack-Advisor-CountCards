@@ -5,6 +5,7 @@ import model.ActionOutcome;
 import model.Card;
 import model.Hand;
 import model.HandAnalysisResult;
+import model.InsuranceOffer;
 import model.Rules;
 import model.Shoe;
 
@@ -42,10 +43,12 @@ public class ExactBlackjackEngine {
 
         HandAnalysisResult result = new HandAnalysisResult(outcomes, chooseBestAction(outcomes), engineDescription);
 
-        if (dealerUpCard.isAce()) {
+        // O seguro só se pode tomar antes de jogar a mão
+        if (rules.isInsuranceAllowed() && dealerUpCard.isAce() && playerHand.size() == 2 && !playerHand.isSplitHand()) {
             double pTen = calculator.tenProbability();
             // Seguro paga 2:1: EV por unidade apostada no seguro
-            result.setInsurance(pTen, 3.0 * pTen - 1.0);
+            result.setInsurance(new InsuranceOffer(pTen, (InsuranceOffer.PAYOUT + 1.0) * pTen - 1.0,
+                    playerHand.isBlackjack(), rules.getHoleCardRule()));
         }
 
         result.setNote(buildNote(dealerUpCard, rules, calculator.naturalProbability()));

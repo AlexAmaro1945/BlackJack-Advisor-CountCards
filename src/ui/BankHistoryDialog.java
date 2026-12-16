@@ -92,7 +92,7 @@ public class BankHistoryDialog extends JDialog {
         });
 
         refresh(null);
-        setSize(1060, 640);
+        setSize(1240, 640);
         setLocationRelativeTo(owner);
     }
 
@@ -157,9 +157,10 @@ public class BankHistoryDialog extends JDialog {
         header.setForeground(Theme.TEXT_MUTED);
         table.getTableHeader().setDefaultRenderer(header);
         table.getTableHeader().setReorderingAllowed(false);
-        table.getColumnModel().getColumn(0).setPreferredWidth(120);
+        table.getColumnModel().getColumn(0).setPreferredWidth(130);
+        table.getColumnModel().getColumn(2).setPreferredWidth(115);
         table.getColumnModel().getColumn(4).setPreferredWidth(150);
-        table.getColumnModel().getColumn(5).setPreferredWidth(120);
+        table.getColumnModel().getColumn(5).setPreferredWidth(230);
         card.add(scroll(table, Theme.SURFACE), BorderLayout.CENTER);
 
         handsNoteLabel.setBorder(new EmptyBorder(8, 0, 0, 0));
@@ -226,7 +227,8 @@ public class BankHistoryDialog extends JDialog {
         showBank(badLabel, initial, c.getDeviation().getProfit());
         showBank(totalLabel, initial, item.profit());
         comparisonLabel.setText("Todas começaram em " + money(initial)
-                + "  ·  se jogasses sempre bem: " + signed(c.getAlwaysMethodProfit()));
+                + "  ·  se jogasses sempre bem: " + signed(c.getAlwaysMethodProfit())
+                + (c.getInsurance().isEmpty() ? "" : "  ·  seguros: " + signed(c.getInsurance().getProfit())));
 
         handsModel.setRowCount(0);
         List<HandLogEntry> hands = s.getHandLog();

@@ -7,6 +7,7 @@ import model.Hand;
 import model.HandAnalysisResult;
 import model.HoleCardRule;
 import model.RoundOutlook;
+import model.InsuranceOffer;
 import model.Rules;
 import model.SessionSettlement;
 import model.Shoe;
@@ -57,6 +58,7 @@ public class EngineChecks {
         doubleRestrictions();
         settlements();
         bettingMethods();
+        insurance();
 
         System.out.println();
         System.out.println(checks + " verificações, " + failures + " falhas");
@@ -66,6 +68,50 @@ public class EngineChecks {
     }
 
     // ------------------------------------------------------------------
+
+    static void insurance() {
+        Rules with = standard();
+        Rules without = standard();
+        without.setInsuranceAllowed(false);
+
+        // 6 baralhos sem o Ás do dealer, o 9 e o 7: 96 dezes em 309 cartas
+        InsuranceOffer offer = analyze(with, 1, 9, 7).getInsurance();
+        check("seguro: EV = 3 x 96/309 - 1", Math.abs(offer.evPerUnit() - (3.0 * 96 / 309 - 1)) < 1e-9, offer.evPerUnit());
+        check("seguro: recusar com o sapato inteiro", !offer.recommended());
+        check("sem seguro na mesa não há proposta", analyze(without, 1, 9, 7).getInsurance() == null);
+        check("só com Ás do dealer", analyze(with, 10, 9, 7).getInsurance() == null);
+        check("só com as duas primeiras cartas", analyze(with, 1, 5, 4, 7).getInsurance() == null);
+
+        // Só muda alguma coisa quando a contagem é alta
+        ShoeFactory shoes = new ShoeFactory();
+        PlayerEdgeCalculator edge = new PlayerEdgeCalculator();
+        Shoe high = shoes.buildCountBalancedApproxShoe(with, 3.0, 18);
+        check("com TC +6 o seguro aumenta a vantagem",
+                edge.compute(high, with).getPlayerEdgePercent() > edge.compute(high, without).getPlayerEdgePercent() + 0.05);
+        Shoe neutral = shoes.buildCountBalancedApproxShoe(with, 3.0, 0);
+        check("com TC 0 o seguro não muda nada", Math.abs(edge.compute(neutral, with).getPlayerEdgePercent()
+                - edge.compute(neutral, without).getPlayerEdgePercent()) < 1e-9);
+
+        SettlementFactory factory = new SettlementFactory();
+        check("seguro de 5 ganho dá +10, perdido dá -5",
+                factory.insuranceProfit(5, true) == 10.0 && factory.insuranceProfit(5, false) == -5.0);
+        double evenMoneyWin = factory.withExtraProfit(factory.single(10, WagerResultType.BLACKJACK, 1.5),
+                factory.insuranceProfit(5, false)).getNetProfit();
+        double evenMoneyPush = factory.withExtraProfit(factory.single(10, WagerResultType.PUSH, 1.5),
+                factory.insuranceProfit(5, true)).getNetProfit();
+        check("even money dá sempre 1:1", evenMoneyWin == 10.0 && evenMoneyPush == 10.0);
+
+        InsuranceOffer enhc = new InsuranceOffer(0.35, 0.05, false, HoleCardRule.ENHC);
+        InsuranceOffer natural = new InsuranceOffer(0.35, 0.05, true, HoleCardRule.PEEK);
+        check("ganhar: o dealer não tinha blackjack", Boolean.FALSE.equals(offer.dealerBlackjack(List.of(WagerResultType.WIN))));
+        check("perder: é preciso perguntar", offer.dealerBlackjack(List.of(WagerResultType.LOSS)) == null);
+        check("dobrar e perder: com peek não, com ENHC é preciso perguntar",
+                Boolean.FALSE.equals(offer.dealerBlackjack(List.of(WagerResultType.DOUBLE_LOSS)))
+                        && enhc.dealerBlackjack(List.of(WagerResultType.DOUBLE_LOSS)) == null);
+        check("empatar: só se o jogador tinha blackjack",
+                Boolean.FALSE.equals(offer.dealerBlackjack(List.of(WagerResultType.PUSH)))
+                        && Boolean.TRUE.equals(natural.dealerBlackjack(List.of(WagerResultType.PUSH))));
+    }
 
     static void blackjackAfterSplitPaysEvenMoney() {
         Hand afterSplit = new Hand(true);

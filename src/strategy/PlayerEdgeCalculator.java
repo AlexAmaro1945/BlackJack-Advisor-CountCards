@@ -23,7 +23,7 @@ import java.util.Map;
  * H17/S17, DAS, surrender, peek/ENHC, re-split, nº de baralhos e a
  * composição do sapato.
  *
- * Inclui o seguro quando compensa (P(10) > 1/3), como faria um contador.
+ * Se a mesa tiver seguro, inclui-o quando compensa (P(10) > 1/3), como faria um contador.
  */
 public class PlayerEdgeCalculator {
 
@@ -108,7 +108,7 @@ public class PlayerEdgeCalculator {
 
         double[] result = best.clone();
 
-        if (up == 1) {
+        if (up == 1 && rules.isInsuranceAllowed()) {
             double insuranceEv = 3.0 * calculator.tenProbability() - 1.0;
             if (insuranceEv > 0.0) {
                 // seguro de meia aposta
