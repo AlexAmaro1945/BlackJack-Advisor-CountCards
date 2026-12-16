@@ -28,18 +28,12 @@ Em **O meu casino** crias perfis com o nome que quiseres. Cada perfil guarda as 
 
 ### Registar mãos com ou sem aposta
 
-Todas as mãos se podem registar, mesmo quando a app diz para esperar. O interruptor **Apostei nesta mão** (e o valor) diz se houve dinheiro na mesa:
+Em **Registar resultado** o campo **Apostei** já vem com o valor que a app manda (0 quando diz para esperar). Se apostaste outro valor, muda-o; 0 quer dizer que não apostaste. Depois carrega no resultado da mão. A app compara o valor com o método e divide a banca em dois lados, no cartão **As tuas apostas**:
 
-- com aposta, conta na banca e nas estatísticas da sessão, pelo valor indicado;
-- sem aposta, a banca não muda e a mão conta só para a comparação.
+- **Segundo o método**: apostaste o valor certo no momento certo;
+- **Fora do método**: apostaste a mais, a menos, ou quando devias esperar.
 
-O cartão **Regras ou não: a diferença** compara a tua banca com a que terias só segundo as regras e com a que terias apostando em todas as mãos (a aposta mínima quando a app diz para esperar). A indicação da app fica fixa quando dizes se apostaste ou analisas a mão, para as cartas dessa mão não a alterarem.
-
-Tudo (regras, banca, estatísticas, contagem e cartas vistas) é gravado em `~/.blackjack-advisor/session.properties` a cada alteração e ao fechar, por isso a configuração mantém-se de uma vez para a outra, seja qual for a pasta de onde a app é lançada. Se existir o ficheiro antigo `blackjack-advisor-session.properties` na pasta atual, é lido uma vez.
-
-| Ecrã de regras | Mesa |
-|---|---|
-| ![Ecrã de regras](docs/screenshots/ecra-regras.png) | ![Mesa](docs/screenshots/mesa.png) |
+A soma dos dois lados é o lucro da banca. Uma mão sem aposta não mexe na banca. O cartão mostra também a banca que terias se seguisses sempre o método. A indicação da app fica fixa quando mudas o valor ou analisas a mão, para as cartas dessa mão não a alterarem.
 
 ## Verificações dos cálculos
 

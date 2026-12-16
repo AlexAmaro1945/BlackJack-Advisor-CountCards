@@ -57,7 +57,7 @@ public class BankHistoryDialog extends JDialog {
     private final FlatButton deleteButton = new FlatButton("Apagar…", FlatButton.Style.GHOST);
 
     private final DefaultTableModel handsModel = new DefaultTableModel(
-            new Object[]{"Data", "Casino", "A app disse", "Apostei", "Resultado", "Lucro", "Banca"}, 0) {
+            new Object[]{"Data", "Casino", "A app disse", "Apostei", "Método", "Resultado", "Lucro", "Banca"}, 0) {
         @Override
         public boolean isCellEditable(int row, int column) {
             return false;
@@ -139,7 +139,8 @@ public class BankHistoryDialog extends JDialog {
         table.getTableHeader().setDefaultRenderer(header);
         table.getTableHeader().setReorderingAllowed(false);
         table.getColumnModel().getColumn(0).setPreferredWidth(120);
-        table.getColumnModel().getColumn(4).setPreferredWidth(140);
+        table.getColumnModel().getColumn(4).setPreferredWidth(150);
+        table.getColumnModel().getColumn(5).setPreferredWidth(120);
         card.add(scroll(table, Theme.SURFACE), BorderLayout.CENTER);
 
         handsNoteLabel.setBorder(new EmptyBorder(8, 0, 0, 0));
@@ -188,9 +189,10 @@ public class BankHistoryDialog extends JDialog {
                 + " · " + s.getSplitRounds() + " splits");
 
         BetComparison c = s.getBetComparison();
-        int rounds = c.getWithSignal().getRounds() + c.getWithoutSignal().getRounds();
-        comparisonLabel.setText("Segundo as regras: " + signed(c.getRulesProfit())
-                + "  ·  em todas as " + rounds + " mãos registadas: " + signed(c.getAlwaysBetProfit()));
+        int rounds = c.getRounds();
+        comparisonLabel.setText("Segundo o método: " + signed(c.getMethod().getProfit())
+                + "  ·  fora do método: " + signed(c.getDeviation().getProfit())
+                + "  ·  se seguisses sempre o método: " + signed(c.getAlwaysMethodProfit()));
 
         handsModel.setRowCount(0);
         List<HandLogEntry> hands = s.getHandLog();
@@ -201,6 +203,7 @@ public class BankHistoryDialog extends JDialog {
                     h.casino().isEmpty() ? "—" : h.casino(),
                     h.signalToBet() ? "apostar " + money(h.referenceBet()) : "esperar",
                     h.stake() == null ? "não" : money(h.stake()),
+                    h.check().getLabel(),
                     h.result(),
                     h.stake() == null ? "—" : signed(h.netProfit()),
                     money(h.bankrollAfter())

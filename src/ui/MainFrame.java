@@ -2,6 +2,7 @@ package ui;
 
 import model.Action;
 import model.ActionOutcome;
+import model.BetCheck;
 import model.BetComparison;
 import model.BetDecision;
 import model.BetSizingConfig;
@@ -551,7 +552,7 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
      *
      * Lógica:
      * - só corre se cashOutEnabled estiver ativo (checkbox na UI)
-     * - a aposta em jogo é o valor indicado em "Apostei nesta mão";
+     * - a aposta em jogo é o valor indicado em "Apostei";
      *   sem aposta não há nada para avaliar
      * - valorContinuar = aposta x (1 + EV da melhor ação disponível)
      *   (o "+1" porque o EV já representa ganho/perda por unidade de
@@ -580,8 +581,8 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
             return;
         }
 
-        Double currentStake = countPanel.isBetPlaced() ? parseAmountOrNull(countPanel.getStakeText()) : null;
-        if (currentStake == null) {
+        Double currentStake = parseStakeOrNull(countPanel.getStakeText());
+        if (currentStake == null || currentStake == 0) {
             countPanel.clearCashOutEvaluation();
             return;
         }
@@ -598,6 +599,17 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
      */
     private Double parseCashOutOfferOrNull() {
         return parseAmountOrNull(currentCashOutInput);
+    }
+
+    /*
+     * Valor apostado numa mão: vazio ou 0 = não apostou; null = inválido.
+     */
+    static Double parseStakeOrNull(String text) {
+        if (text == null || text.isBlank()) {
+            return 0.0;
+        }
+        Double value = parseAmountOrNull(text);
+        return value == null || value < 0 ? null : value;
     }
 
     private static Double parseAmountOrNull(String text) {
@@ -636,7 +648,7 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
     }
 
     /*
-     * O utilizador mudou "Apostei nesta mão" ou o valor apostado.
+     * O utilizador mudou o valor apostado.
      */
     public void onBetChoiceChanged() {
         fixHandIndication();
@@ -865,9 +877,7 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
     }
 
     private boolean hasRegisteredHands() {
-        return betComparison.getWithSignal().getRounds() > 0
-                || betComparison.getWithoutSignal().getRounds() > 0
-                || sessionStats.getRoundsResolved() > 0;
+        return betComparison.getRounds() > 0 || sessionStats.getRoundsResolved() > 0;
     }
 
     private Double askNewBankAmount() {
@@ -944,21 +954,20 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
         clearHandIndication();
     }
 
-    public void registerSingleSettlement(WagerResultType type, boolean betPlaced, String stakeText) {
+    public void registerSingleSettlement(WagerResultType type, String stakeText) {
         registerRound(
                 bet -> settlementFactory.single(bet, type, rules.getBlackjackPayout()),
                 resultLabel(type),
-                betPlaced, stakeText);
+                stakeText);
     }
 
     public void registerSplitSettlement(WagerResultType first,
                                         WagerResultType second,
-                                        boolean betPlaced,
                                         String stakeText) {
         registerRound(
                 bet -> settlementFactory.split(bet, first, second),
                 "Split: " + resultLabel(first) + " / " + resultLabel(second),
-                betPlaced, stakeText);
+                stakeText);
     }
 
     /*
@@ -967,26 +976,23 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
      * - com aposta: conta na banca e nas estatísticas da sessão, pelo valor
      *   que o utilizador diz que apostou;
      * - sem aposta: a banca não muda;
-     * - nos dois casos entra na comparação, no grupo da indicação que a app
-     *   dava para essa mão.
+     * - nos dois casos compara-se o valor com o que o método mandava para
+     *   essa mão, para saber de que lado da banca conta (ver BetCheck).
      */
     private void registerRound(DoubleFunction<SessionSettlement> settlementForBet,
                                String result,
-                               boolean betPlaced,
                                String stakeText) {
         if (appliedGeneration < 0) {
             showWarning("A app ainda está a calcular a indicação desta mão. Tenta outra vez dentro de momentos.");
             return;
         }
 
-        Double stake = null;
-        if (betPlaced) {
-            stake = parseAmountOrNull(stakeText);
-            if (stake == null || stake <= 0) {
-                showWarning("Indica quanto apostaste nesta mão (um valor maior que zero).");
-                return;
-            }
+        Double typedStake = parseStakeOrNull(stakeText);
+        if (typedStake == null) {
+            showWarning("O valor apostado não é válido. Escreve um número, ou 0 se não apostaste.");
+            return;
         }
+        Double stake = typedStake > 0 ? typedStake : null;
 
         BetDecision indication = handIndication != null ? handIndication : lastBetDecision;
         double referenceBet = indication.shouldPlay()
@@ -995,7 +1001,8 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
 
         SessionSettlement real = stake == null ? null : settlementForBet.apply(stake);
         SessionSettlement reference = settlementForBet.apply(referenceBet);
-        betComparison.register(indication.shouldPlay(), reference, real);
+        BetCheck check = BetCheck.of(indication.shouldPlay(), referenceBet, typedStake);
+        betComparison.register(check, indication.shouldPlay(), reference, real);
         if (real != null) {
             sessionStats.registerSettlement(indication.getPlayerEdgePercent(), stake, real);
         }
@@ -1058,8 +1065,7 @@ public class MainFrame extends JFrame implements RulesPanel.Listener {
         );
         countPanel.updateBetChoice(
                 handIndication != null ? handIndication : lastBetDecision,
-                handIndication != null,
-                betSizingConfig.getMinBet()
+                handIndication != null
         );
         countPanel.updateComparison(sessionStats, betComparison);
     }

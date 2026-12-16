@@ -1,5 +1,6 @@
 package persistence;
 
+import model.BetCheck;
 import model.BetComparison;
 import model.HandLogEntry;
 
@@ -85,8 +86,13 @@ public class AppStateRepository {
         p.setProperty("splitRounds", String.valueOf(state.getSplitRounds()));
 
         put(p, "activeProfileId", state.getActiveProfileId());
-        putGroup(p, "withSignal.", state.getBetComparison().getWithSignal());
-        putGroup(p, "withoutSignal.", state.getBetComparison().getWithoutSignal());
+        BetComparison comparison = state.getBetComparison();
+        putSide(p, "method.", comparison.getMethod());
+        putSide(p, "deviation.", comparison.getDeviation());
+        for (BetCheck check : BetCheck.values()) {
+            p.setProperty("check." + check.name(), String.valueOf(comparison.getCount(check)));
+        }
+        p.setProperty("alwaysMethodProfit", String.valueOf(comparison.getAlwaysMethodProfit()));
 
         List<HandLogEntry> hands = state.getHandLog();
         p.setProperty("hand.count", String.valueOf(hands.size()));
@@ -176,19 +182,6 @@ public class AppStateRepository {
 
         state.setActiveProfileId(p.getProperty("activeProfileId", ""));
 
-        if (p.containsKey("withSignal.rounds")) {
-            readGroup(p, "withSignal.", state.getBetComparison().getWithSignal());
-            readGroup(p, "withoutSignal.", state.getBetComparison().getWithoutSignal());
-        } else {
-            // Ficheiro de uma versão anterior: só se podia registar com a aposta
-            // recomendada, por isso tudo o que está guardado foi segundo as regras
-            double profit = state.getStatsCurrentBankroll() - state.getStatsInitialBankroll();
-            state.getBetComparison().getWithSignal().restore(
-                    state.getRoundsResolved(), state.getRoundsResolved(),
-                    state.getWins(), state.getLosses(), state.getPushes(),
-                    profit, profit);
-        }
-
         int handCount = readInt(p, "hand.count", 0);
         for (int i = 0; i < handCount; i++) {
             try {
@@ -198,28 +191,111 @@ public class AppStateRepository {
             }
         }
 
+        if (p.containsKey("method.bets")) {
+            BetComparison comparison = state.getBetComparison();
+            readSide(p, "method.", comparison.getMethod());
+            readSide(p, "deviation.", comparison.getDeviation());
+            for (BetCheck check : BetCheck.values()) {
+                comparison.setCount(check, readInt(p, "check." + check.name(), 0));
+            }
+            comparison.setAlwaysMethodProfit(readDouble(p, "alwaysMethodProfit", 0.0));
+        } else {
+            convertOldComparison(p, state);
+        }
+
         return state;
     }
 
-    private static void putGroup(Properties p, String prefix, BetComparison.Group group) {
-        p.setProperty(prefix + "rounds", String.valueOf(group.getRounds()));
-        p.setProperty(prefix + "betRounds", String.valueOf(group.getBetRounds()));
-        p.setProperty(prefix + "wins", String.valueOf(group.getWins()));
-        p.setProperty(prefix + "losses", String.valueOf(group.getLosses()));
-        p.setProperty(prefix + "pushes", String.valueOf(group.getPushes()));
-        p.setProperty(prefix + "theoreticalProfit", String.valueOf(group.getTheoreticalProfit()));
-        p.setProperty(prefix + "realProfit", String.valueOf(group.getRealProfit()));
+    /*
+     * Ficheiros de versões anteriores, que separavam as mãos pela indicação da
+     * app (withSignal / withoutSignal) e não pelo que foi apostado.
+     *
+     * As jogadas que estão na lista classificam-se uma a uma. Das restantes só
+     * há totais: as apostadas com indicação para apostar contam como segundo o
+     * método, e as apostadas com indicação para esperar contam como desvio.
+     */
+    private static void convertOldComparison(Properties p, AppState state) {
+        BetComparison comparison = state.getBetComparison();
+
+        if (!p.containsKey("withSignal.rounds")) {
+            // Primeira versão: só se podia registar com a aposta recomendada
+            double profit = state.getStatsCurrentBankroll() - state.getStatsInitialBankroll();
+            comparison.getMethod().restore(state.getRoundsResolved(),
+                    state.getWins(), state.getLosses(), state.getPushes(), profit);
+            comparison.setCount(BetCheck.FOLLOWED, state.getRoundsResolved());
+            comparison.setAlwaysMethodProfit(profit);
+            return;
+        }
+
+        comparison.setAlwaysMethodProfit(readDouble(p, "withSignal.theoreticalProfit", 0.0));
+        convertOldGroup(p, "withSignal.", true, state.getHandLog(), comparison.getMethod(), comparison);
+        convertOldGroup(p, "withoutSignal.", false, state.getHandLog(), comparison.getDeviation(), comparison);
+
+        for (HandLogEntry hand : state.getHandLog()) {
+            BetCheck check = hand.check();
+            comparison.setCount(check, comparison.getCount(check) + 1);
+            if (hand.stake() != null) {
+                BetComparison.Side side = check == BetCheck.FOLLOWED ? comparison.getMethod() : comparison.getDeviation();
+                side.restore(side.getBets() + 1,
+                        side.getWins() + (hand.netProfit() > 0 ? 1 : 0),
+                        side.getLosses() + (hand.netProfit() < 0 ? 1 : 0),
+                        side.getPushes() + (hand.netProfit() == 0 ? 1 : 0),
+                        side.getProfit() + hand.netProfit());
+            }
+        }
     }
 
-    private static void readGroup(Properties p, String prefix, BetComparison.Group group) {
-        group.restore(
-                readInt(p, prefix + "rounds", 0),
-                readInt(p, prefix + "betRounds", 0),
+    /*
+     * Totais do grupo antigo que não estão na lista de jogadas.
+     */
+    private static void convertOldGroup(Properties p, String prefix, boolean signal, List<HandLogEntry> log,
+                                        BetComparison.Side side, BetComparison comparison) {
+        int rounds = readInt(p, prefix + "rounds", 0);
+        int bets = readInt(p, prefix + "betRounds", 0);
+        int wins = readInt(p, prefix + "wins", 0);
+        int losses = readInt(p, prefix + "losses", 0);
+        int pushes = readInt(p, prefix + "pushes", 0);
+        double profit = readDouble(p, prefix + "realProfit", 0.0);
+
+        for (HandLogEntry hand : log) {
+            if (hand.signalToBet() == signal) {
+                rounds--;
+                wins -= hand.referenceProfit() > 0 ? 1 : 0;
+                losses -= hand.referenceProfit() < 0 ? 1 : 0;
+                pushes -= hand.referenceProfit() == 0 ? 1 : 0;
+                if (hand.stake() != null) {
+                    bets--;
+                    profit -= hand.netProfit();
+                }
+            }
+        }
+
+        bets = Math.max(0, bets);
+        int withoutBet = Math.max(0, rounds - bets);
+        if (bets > 0) {
+            side.restore(bets, Math.max(0, wins), Math.max(0, losses), Math.max(0, pushes), profit);
+        }
+        BetCheck betCheck = signal ? BetCheck.FOLLOWED : BetCheck.SHOULD_WAIT;
+        BetCheck noBetCheck = signal ? BetCheck.SKIPPED : BetCheck.FOLLOWED;
+        comparison.setCount(betCheck, comparison.getCount(betCheck) + bets);
+        comparison.setCount(noBetCheck, comparison.getCount(noBetCheck) + withoutBet);
+    }
+
+    private static void putSide(Properties p, String prefix, BetComparison.Side side) {
+        p.setProperty(prefix + "bets", String.valueOf(side.getBets()));
+        p.setProperty(prefix + "wins", String.valueOf(side.getWins()));
+        p.setProperty(prefix + "losses", String.valueOf(side.getLosses()));
+        p.setProperty(prefix + "pushes", String.valueOf(side.getPushes()));
+        p.setProperty(prefix + "profit", String.valueOf(side.getProfit()));
+    }
+
+    private static void readSide(Properties p, String prefix, BetComparison.Side side) {
+        side.restore(
+                readInt(p, prefix + "bets", 0),
                 readInt(p, prefix + "wins", 0),
                 readInt(p, prefix + "losses", 0),
                 readInt(p, prefix + "pushes", 0),
-                readDouble(p, prefix + "theoreticalProfit", 0.0),
-                readDouble(p, prefix + "realProfit", 0.0));
+                readDouble(p, prefix + "profit", 0.0));
     }
 
     private static void put(Properties p, String key, String value) {

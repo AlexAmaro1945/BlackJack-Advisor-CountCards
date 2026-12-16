@@ -1,62 +1,38 @@
 package model;
 
+import java.util.EnumMap;
+import java.util.Map;
+
 /*
- * Compara a banca quando se aposta segundo as regras da app ou não.
+ * Divide a banca em dois lados, conforme cada aposta seguiu ou não o método:
+ * - method:    apostou o valor certo no momento certo
+ * - deviation: apostou a mais, a menos, ou quando devia esperar
  *
- * Todas as mãos registadas entram aqui, mesmo as que não tiveram aposta,
- * separadas em dois grupos pela indicação que a app dava para essa mão:
- * - withSignal:    a app dizia para apostar
- * - withoutSignal: a app dizia para esperar
+ * A soma dos lucros dos dois lados é o lucro real da banca. As mãos sem aposta
+ * não mexem em dinheiro: só contam nas contagens por tipo (getCount).
  *
- * Cada grupo guarda dois lucros:
- * - theoreticalProfit: apostando em todas as mãos do grupo
- *   (o valor recomendado, ou a aposta mínima quando não há recomendação)
- * - realProfit: só o que o utilizador disse que apostou mesmo
- *
- * As estatísticas da sessão (SessionStats) continuam a contar só as mãos
- * com aposta real.
+ * alwaysMethodProfit é o lucro de quem tivesse seguido o método em todas as
+ * mãos registadas, incluindo as que o utilizador não apostou.
  */
 public class BetComparison {
 
-    public static class Group {
-        private int rounds;
-        private int betRounds;
+    public static class Side {
+        private int bets;
         private int wins;
         private int losses;
         private int pushes;
-        private double theoreticalProfit;
-        private double realProfit;
+        private double profit;
 
-        public void restore(int rounds, int betRounds, int wins, int losses, int pushes,
-                            double theoreticalProfit, double realProfit) {
-            this.rounds = rounds;
-            this.betRounds = betRounds;
+        public void restore(int bets, int wins, int losses, int pushes, double profit) {
+            this.bets = bets;
             this.wins = wins;
             this.losses = losses;
             this.pushes = pushes;
-            this.theoreticalProfit = theoreticalProfit;
-            this.realProfit = realProfit;
+            this.profit = profit;
         }
 
-        private void register(SessionSettlement theoretical, SessionSettlement real) {
-            rounds++;
-            wins += theoretical.getWins();
-            losses += theoretical.getLosses();
-            pushes += theoretical.getPushes();
-            theoreticalProfit += theoretical.getNetProfit();
-
-            if (real != null) {
-                betRounds++;
-                realProfit += real.getNetProfit();
-            }
-        }
-
-        public int getRounds() {
-            return rounds;
-        }
-
-        public int getBetRounds() {
-            return betRounds;
+        public int getBets() {
+            return bets;
         }
 
         public int getWins() {
@@ -71,50 +47,77 @@ public class BetComparison {
             return pushes;
         }
 
-        public double getTheoreticalProfit() {
-            return theoreticalProfit;
-        }
-
-        public double getRealProfit() {
-            return realProfit;
+        public double getProfit() {
+            return profit;
         }
     }
 
-    private final Group withSignal = new Group();
-    private final Group withoutSignal = new Group();
+    private final Side method = new Side();
+    private final Side deviation = new Side();
+    private final Map<BetCheck, Integer> counts = new EnumMap<>(BetCheck.class);
+    private double alwaysMethodProfit;
 
     /*
-     * theoretical: resultado com a aposta de referência.
+     * reference: resultado com a aposta recomendada (ignorado se era para esperar).
      * real: resultado com o valor apostado, ou null se não houve aposta.
      */
-    public void register(boolean signalToBet, SessionSettlement theoretical, SessionSettlement real) {
-        (signalToBet ? withSignal : withoutSignal).register(theoretical, real);
+    public void register(BetCheck check, boolean signalToBet, SessionSettlement reference, SessionSettlement real) {
+        counts.merge(check, 1, Integer::sum);
+        if (signalToBet) {
+            alwaysMethodProfit += reference.getNetProfit();
+        }
+        if (real != null) {
+            Side side = check == BetCheck.FOLLOWED ? method : deviation;
+            side.bets++;
+            side.wins += real.getWins();
+            side.losses += real.getLosses();
+            side.pushes += real.getPushes();
+            side.profit += real.getNetProfit();
+        }
     }
 
     public void reset() {
-        withSignal.restore(0, 0, 0, 0, 0, 0.0, 0.0);
-        withoutSignal.restore(0, 0, 0, 0, 0, 0.0, 0.0);
+        method.restore(0, 0, 0, 0, 0.0);
+        deviation.restore(0, 0, 0, 0, 0.0);
+        counts.clear();
+        alwaysMethodProfit = 0.0;
     }
 
-    public Group getWithSignal() {
-        return withSignal;
+    public Side getMethod() {
+        return method;
     }
 
-    public Group getWithoutSignal() {
-        return withoutSignal;
+    public Side getDeviation() {
+        return deviation;
+    }
+
+    public int getCount(BetCheck check) {
+        return counts.getOrDefault(check, 0);
+    }
+
+    public void setCount(BetCheck check, int count) {
+        counts.put(check, count);
+    }
+
+    public double getAlwaysMethodProfit() {
+        return alwaysMethodProfit;
+    }
+
+    public void setAlwaysMethodProfit(double profit) {
+        this.alwaysMethodProfit = profit;
     }
 
     /*
-     * Lucro de quem aposta só quando a app diz, e o valor que ela diz.
+     * Rondas registadas, com ou sem aposta.
      */
-    public double getRulesProfit() {
-        return withSignal.theoreticalProfit;
+    public int getRounds() {
+        return counts.values().stream().mapToInt(Integer::intValue).sum();
     }
 
     /*
-     * Lucro de quem aposta em todas as mãos registadas.
+     * Vezes em que a app disse para esperar e o utilizador esperou.
      */
-    public double getAlwaysBetProfit() {
-        return withSignal.theoreticalProfit + withoutSignal.theoreticalProfit;
+    public int getGoodWaits() {
+        return Math.max(0, getCount(BetCheck.FOLLOWED) - method.bets);
     }
 }

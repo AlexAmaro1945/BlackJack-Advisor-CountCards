@@ -2,6 +2,7 @@ package ui;
 
 import model.Action;
 import model.ActionOutcome;
+import model.BetCheck;
 import model.BetComparison;
 import model.BetDecision;
 import model.BetSizingConfig;
@@ -86,21 +87,21 @@ public class CountPanel extends JPanel {
     private JLabel betLimitsLabel;
 
     // --- Aposta da mão em curso ---
-    private ToggleSwitch betPlacedSwitch;
     private JTextField stakeField;
     private JLabel indicationLabel;
     private JLabel betEffectLabel;
     private boolean betChoiceTouched = false; // o utilizador já mexeu nesta mão
     private boolean syncingBetChoice = false;
 
-    // --- Comparação: segundo as regras ou não ---
-    private JLabel realBankrollLabel;
-    private JLabel rulesBankrollLabel;
-    private JLabel alwaysBankrollLabel;
-    private JLabel withSignalLabel;
-    private JLabel withSignalMoneyLabel;
-    private JLabel withoutSignalLabel;
-    private JLabel withoutSignalMoneyLabel;
+    // --- Comparação: segundo o método ou fora dele ---
+    private JLabel methodProfitLabel;
+    private JLabel methodCountsLabel;
+    private JLabel methodWaitsLabel;
+    private JLabel deviationProfitLabel;
+    private JLabel deviationCountsLabel;
+    private JLabel deviationTypesLabel;
+    private JLabel deviationSkippedLabel;
+    private JLabel alwaysMethodLabel;
 
     // --- Sessão ---
     private JLabel roundsLabel;
@@ -541,7 +542,7 @@ public class CountPanel extends JPanel {
     }
 
     /*
-     * Indicação da app para esta mão e se o utilizador apostou (e quanto).
+     * Indicação da app para esta mão e quanto o utilizador apostou.
      */
     private JComponent buildBetChoice() {
         JPanel content = Theme.transparent(new GridBagLayout());
@@ -550,9 +551,16 @@ public class CountPanel extends JPanel {
         indicationLabel = Theme.label(" ", Theme.BODY_BOLD, Theme.TEXT_MUTED);
         content.add(indicationLabel, gbc);
 
-        betPlacedSwitch = new ToggleSwitch(false);
-        betPlacedSwitch.setOnChange(on -> onBetChoiceTouched());
-        stakeField = Theme.textField("", 5);
+        stakeField = Theme.textField("", 7);
+        stakeField.setFont(Theme.NUMBER_SMALL);
+        stakeField.setToolTipText("Muda para o valor que apostaste mesmo. 0 = não apostaste.");
+        // Ao clicar fica tudo selecionado: basta escrever o valor novo
+        stakeField.addFocusListener(new java.awt.event.FocusAdapter() {
+            @Override
+            public void focusGained(java.awt.event.FocusEvent e) {
+                SwingUtilities.invokeLater(stakeField::selectAll);
+            }
+        });
         stakeField.getDocument().addDocumentListener(new DocumentListener() {
             @Override
             public void insertUpdate(DocumentEvent e) {
@@ -572,9 +580,8 @@ public class CountPanel extends JPanel {
 
         JPanel row = Theme.transparent(new BorderLayout(10, 0));
         JPanel left = Theme.transparent(new FlowLayout(FlowLayout.LEFT, 0, 5));
-        left.add(betPlacedSwitch);
-        left.add(Box.createHorizontalStrut(10));
-        left.add(Theme.label("Apostei nesta mão", Theme.BODY_BOLD, Theme.TEXT));
+        left.add(Theme.label("Apostei", Theme.BODY_BOLD, Theme.TEXT));
+        left.add(Theme.label("   0 = não apostei", Theme.SMALL, Theme.TEXT_DIM));
         row.add(left, BorderLayout.CENTER);
         JPanel amount = Theme.transparent(new BorderLayout(6, 0));
         amount.add(stakeField, BorderLayout.CENTER);
@@ -597,47 +604,46 @@ public class CountPanel extends JPanel {
     }
 
     private JComponent buildComparisonCard() {
-        RoundedPanel card = Theme.card("Regras ou não: a diferença");
+        RoundedPanel card = Theme.card("As tuas apostas");
         JPanel content = Theme.transparent(new GridBagLayout());
         GridBagConstraints gbc = vertical();
 
-        realBankrollLabel = Theme.label("-", Theme.BODY_BOLD, Theme.TEXT);
-        rulesBankrollLabel = Theme.label("-", Theme.BODY_BOLD, Theme.TEXT);
-        alwaysBankrollLabel = Theme.label("-", Theme.BODY_BOLD, Theme.TEXT);
-        content.add(comparisonRow("A tua banca", realBankrollLabel,
-                "Só as mãos em que disseste que apostaste"), gbc);
-        gbc.insets = new Insets(8, 0, 0, 0);
-        content.add(comparisonRow("Segundo as regras", rulesBankrollLabel,
-                "Banca se apostasses sempre que a app diz, e só nessas mãos, o valor recomendado"), gbc);
-        content.add(comparisonRow("Em todas as mãos", alwaysBankrollLabel,
-                "Banca se apostasses em todas as mãos registadas: o recomendado quando a app diz, a aposta mínima nas outras"), gbc);
+        methodProfitLabel = Theme.label("-", Theme.NUMBER_SMALL, Theme.TEXT);
+        methodCountsLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_MUTED);
+        methodWaitsLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_MUTED);
+        deviationProfitLabel = Theme.label("-", Theme.NUMBER_SMALL, Theme.TEXT);
+        deviationCountsLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_MUTED);
+        deviationTypesLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_MUTED);
+        deviationSkippedLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_MUTED);
+        alwaysMethodLabel = Theme.label("-", Theme.BODY_BOLD, Theme.TEXT);
 
-        withSignalLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_MUTED);
-        withSignalMoneyLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_MUTED);
-        withoutSignalLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_MUTED);
-        withoutSignalMoneyLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_MUTED);
+        content.add(comparisonRow("Segundo o método", methodProfitLabel), gbc);
+        gbc.insets = new Insets(3, 0, 0, 0);
+        content.add(Theme.label("O valor certo, no momento certo.", Theme.SMALL, Theme.TEXT_DIM), gbc);
+        content.add(methodCountsLabel, gbc);
+        content.add(methodWaitsLabel, gbc);
 
         gbc.insets = new Insets(16, 0, 0, 0);
-        content.add(Theme.label("Mãos em que a app dizia APOSTAR", Theme.SMALL_BOLD, Theme.POSITIVE), gbc);
+        content.add(comparisonRow("Fora do método", deviationProfitLabel), gbc);
         gbc.insets = new Insets(3, 0, 0, 0);
-        content.add(withSignalLabel, gbc);
-        content.add(withSignalMoneyLabel, gbc);
+        content.add(Theme.label("A mais, a menos, ou quando devias esperar.", Theme.SMALL, Theme.TEXT_DIM), gbc);
+        content.add(deviationCountsLabel, gbc);
+        content.add(deviationTypesLabel, gbc);
+        content.add(deviationSkippedLabel, gbc);
 
-        gbc.insets = new Insets(12, 0, 0, 0);
-        content.add(Theme.label("Mãos em que a app dizia ESPERAR", Theme.SMALL_BOLD, Theme.WARNING), gbc);
+        gbc.insets = new Insets(16, 0, 0, 0);
+        content.add(Theme.label("Se seguisses sempre o método, a banca seria", Theme.SMALL, Theme.TEXT_MUTED), gbc);
         gbc.insets = new Insets(3, 0, 0, 0);
-        content.add(withoutSignalLabel, gbc);
-        content.add(withoutSignalMoneyLabel, gbc);
+        content.add(alwaysMethodLabel, gbc);
 
         card.add(content, BorderLayout.CENTER);
         return card;
     }
 
-    private static JComponent comparisonRow(String caption, JLabel value, String tooltip) {
+    private static JComponent comparisonRow(String caption, JLabel value) {
         JPanel row = Theme.transparent(new BorderLayout(8, 0));
-        row.add(Theme.label(caption, Theme.BODY, Theme.TEXT_MUTED), BorderLayout.WEST);
+        row.add(Theme.label(caption, Theme.BODY_BOLD, Theme.TEXT), BorderLayout.WEST);
         row.add(value, BorderLayout.EAST);
-        row.setToolTipText(tooltip);
         return row;
     }
 
@@ -679,7 +685,7 @@ public class CountPanel extends JPanel {
     private FlatButton resultButton(String text, FlatButton.Style style, WagerResultType type) {
         FlatButton button = new FlatButton(text, style);
         button.setBorder(new EmptyBorder(10, 6, 10, 6));
-        button.addActionListener(e -> mainFrame.registerSingleSettlement(type, isBetPlaced(), getStakeText()));
+        button.addActionListener(e -> mainFrame.registerSingleSettlement(type, getStakeText()));
         return button;
     }
 
@@ -768,7 +774,7 @@ public class CountPanel extends JPanel {
             WagerResultType first = (WagerResultType) hand1Combo.getSelectedItem();
             WagerResultType second = (WagerResultType) hand2Combo.getSelectedItem();
             if (first != null && second != null) {
-                mainFrame.registerSplitSettlement(first, second, isBetPlaced(), getStakeText());
+                mainFrame.registerSplitSettlement(first, second, getStakeText());
             }
         }
     }
@@ -1089,16 +1095,12 @@ public class CountPanel extends JPanel {
         }
     }
 
-    public boolean isBetPlaced() {
-        return betPlacedSwitch.isSelected();
-    }
-
     public String getStakeText() {
         return stakeField.getText();
     }
 
     /*
-     * Mão nova: "Apostei nesta mão" volta a seguir a indicação da app.
+     * Mão nova: o valor apostado volta a ser o que a app manda.
      */
     public void resetBetChoice() {
         betChoiceTouched = false;
@@ -1108,7 +1110,7 @@ public class CountPanel extends JPanel {
      * indication: a indicação que conta para esta mão.
      * fixed: true se já ficou fixa (não muda com as cartas desta mão).
      */
-    public void updateBetChoice(BetDecision indication, boolean fixed, double minBet) {
+    public void updateBetChoice(BetDecision indication, boolean fixed) {
         boolean play = indication.shouldPlay();
         indicationLabel.setText((fixed ? "Nesta mão a app disse: " : "A app diz: ")
                 + (play ? "apostar " + formatMoney(indication.getRecommendedBet()) : "esperar"));
@@ -1117,43 +1119,56 @@ public class CountPanel extends JPanel {
         if (!betChoiceTouched) {
             syncingBetChoice = true;
             try {
-                betPlacedSwitch.setSelected(play);
-                stakeField.setText(String.format(Locale.US, "%.2f", play ? indication.getRecommendedBet() : minBet));
+                stakeField.setText(play ? String.format(Locale.US, "%.2f", indication.getRecommendedBet()) : "0");
             } finally {
                 syncingBetChoice = false;
             }
         }
 
-        if (!betPlacedSwitch.isSelected()) {
-            betEffectLabel.setText("Sem aposta: conta só para a comparação, a banca não muda.");
-        } else if (play) {
-            betEffectLabel.setText("Conta na banca, como aposta segundo as regras.");
-        } else {
-            betEffectLabel.setText("Conta na banca, como aposta fora das regras.");
+        Double stake = MainFrame.parseStakeOrNull(getStakeText());
+        if (stake == null) {
+            betEffectLabel.setText("Valor inválido: escreve um número, ou 0.");
+            betEffectLabel.setForeground(Theme.NEGATIVE);
+            return;
         }
+        BetCheck check = BetCheck.of(play, indication.getRecommendedBet(), stake);
+        betEffectLabel.setText(switch (check) {
+            case FOLLOWED -> play ? "✓ Segundo o método" : "✓ Segundo o método: não apostar";
+            case OVER -> "Fora do método: mais do que devias";
+            case UNDER -> "Fora do método: menos do que devias";
+            case SHOULD_WAIT -> "Fora do método: devias esperar";
+            case SKIPPED -> "Fora do método: devias apostar";
+        });
+        betEffectLabel.setForeground(check == BetCheck.FOLLOWED ? Theme.POSITIVE : Theme.WARNING);
     }
 
     public void updateComparison(SessionStats stats, BetComparison comparison) {
-        double initial = stats.getInitialBankroll();
-        setComparisonBankroll(realBankrollLabel, initial, stats.getProfit());
-        setComparisonBankroll(rulesBankrollLabel, initial, comparison.getRulesProfit());
-        setComparisonBankroll(alwaysBankrollLabel, initial, comparison.getAlwaysBetProfit());
+        BetComparison.Side method = comparison.getMethod();
+        BetComparison.Side deviation = comparison.getDeviation();
 
-        updateGroup(comparison.getWithSignal(), withSignalLabel, withSignalMoneyLabel, "recomendado");
-        updateGroup(comparison.getWithoutSignal(), withoutSignalLabel, withoutSignalMoneyLabel, "todas à mínima");
+        setProfit(methodProfitLabel, method.getProfit());
+        methodCountsLabel.setText(sideCounts(method));
+        methodWaitsLabel.setText("Esperaste quando devias: " + comparison.getGoodWaits());
+
+        setProfit(deviationProfitLabel, deviation.getProfit());
+        deviationCountsLabel.setText(sideCounts(deviation));
+        deviationTypesLabel.setText("A mais: " + comparison.getCount(BetCheck.OVER)
+                + "  ·  a menos: " + comparison.getCount(BetCheck.UNDER)
+                + "  ·  devias esperar: " + comparison.getCount(BetCheck.SHOULD_WAIT));
+        deviationSkippedLabel.setText("Não apostaste e devias: " + comparison.getCount(BetCheck.SKIPPED));
+
+        double always = comparison.getAlwaysMethodProfit();
+        alwaysMethodLabel.setText(formatMoney(stats.getInitialBankroll() + always) + "  (" + signedMoney(always) + ")");
     }
 
-    private static void setComparisonBankroll(JLabel label, double initial, double profit) {
-        label.setText(formatMoney(initial + profit) + "  (" + signedMoney(profit) + ")");
+    private static void setProfit(JLabel label, double profit) {
+        label.setText(signedMoney(profit));
         label.setForeground(Theme.colorForSigned(profit));
     }
 
-    private static void updateGroup(BetComparison.Group group, JLabel counts, JLabel money, String reference) {
-        counts.setText(group.getRounds() + (group.getRounds() == 1 ? " ronda" : " rondas")
-                + "  ·  " + group.getWins() + " ganhas, " + group.getLosses() + " perdidas, "
-                + group.getPushes() + " push");
-        money.setText("Apostaste em " + group.getBetRounds() + ": " + signedMoney(group.getRealProfit())
-                + "  ·  " + reference + ": " + signedMoney(group.getTheoreticalProfit()));
+    private static String sideCounts(BetComparison.Side side) {
+        return side.getBets() + (side.getBets() == 1 ? " aposta" : " apostas")
+                + "  ·  ganhas " + side.getWins() + ", perdidas " + side.getLosses() + ", push " + side.getPushes();
     }
 
     private static String signedMoney(double value) {

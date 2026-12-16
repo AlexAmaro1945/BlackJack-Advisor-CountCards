@@ -24,6 +24,10 @@ public record HandLogEntry(LocalDateTime time,
                            double bankrollAfter,
                            String casino) {
 
+    public BetCheck check() {
+        return BetCheck.of(signalToBet, referenceBet, stake == null ? 0.0 : stake);
+    }
+
     private static final String SEPARATOR = "|";
     private static final int FIELDS = 9;
 
