@@ -2,6 +2,7 @@ package ui;
 
 import model.Action;
 import model.ActionOutcome;
+import model.BetComparison;
 import model.BetDecision;
 import model.BetSizingConfig;
 import model.CalculationMode;
@@ -14,6 +15,8 @@ import model.WagerResultType;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import java.awt.*;
 import java.util.EnumMap;
 import java.util.List;
@@ -82,6 +85,23 @@ public class CountPanel extends JPanel {
     private JLabel betReasonLabel;
     private JLabel betLimitsLabel;
 
+    // --- Aposta da mão em curso ---
+    private ToggleSwitch betPlacedSwitch;
+    private JTextField stakeField;
+    private JLabel indicationLabel;
+    private JLabel betEffectLabel;
+    private boolean betChoiceTouched = false; // o utilizador já mexeu nesta mão
+    private boolean syncingBetChoice = false;
+
+    // --- Comparação: segundo as regras ou não ---
+    private JLabel realBankrollLabel;
+    private JLabel rulesBankrollLabel;
+    private JLabel alwaysBankrollLabel;
+    private JLabel withSignalLabel;
+    private JLabel withSignalMoneyLabel;
+    private JLabel withoutSignalLabel;
+    private JLabel withoutSignalMoneyLabel;
+
     // --- Sessão ---
     private JLabel roundsLabel;
     private JLabel handsLabel;
@@ -119,7 +139,7 @@ public class CountPanel extends JPanel {
         gbc.gridx = 0;
         gbc.weightx = 0.0;
         gbc.insets = new Insets(0, 0, 0, 9);
-        body.add(fixedWidth(stack(buildCountCard(), buildOutlookCard()), 310), gbc);
+        body.add(fixedWidth(stack(buildCountCard(), buildOutlookCard(), buildComparisonCard()), 310), gbc);
 
         gbc.gridx = 1;
         gbc.weightx = 1.0;
@@ -163,8 +183,11 @@ public class CountPanel extends JPanel {
         return header;
     }
 
-    public void updateRulesSummary(Rules rules) {
+    public void updateRulesSummary(Rules rules, String profileName) {
         StringBuilder sb = new StringBuilder();
+        if (profileName != null) {
+            sb.append(profileName).append("  ·  ");
+        }
         sb.append(rules.getNumberOfDecks()).append(rules.getNumberOfDecks() == 1 ? " baralho" : " baralhos");
         sb.append("  ·  ").append(rules.isDealerHitsSoft17() ? "H17" : "S17");
         sb.append("  ·  BJ ").append(payoutLabel(rules.getBlackjackPayout()));
@@ -517,6 +540,107 @@ public class CountPanel extends JPanel {
         return card;
     }
 
+    /*
+     * Indicação da app para esta mão e se o utilizador apostou (e quanto).
+     */
+    private JComponent buildBetChoice() {
+        JPanel content = Theme.transparent(new GridBagLayout());
+        GridBagConstraints gbc = vertical();
+
+        indicationLabel = Theme.label(" ", Theme.BODY_BOLD, Theme.TEXT_MUTED);
+        content.add(indicationLabel, gbc);
+
+        betPlacedSwitch = new ToggleSwitch(false);
+        betPlacedSwitch.setOnChange(on -> onBetChoiceTouched());
+        stakeField = Theme.textField("", 5);
+        stakeField.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                onBetChoiceTouched();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                onBetChoiceTouched();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                onBetChoiceTouched();
+            }
+        });
+
+        JPanel row = Theme.transparent(new BorderLayout(10, 0));
+        JPanel left = Theme.transparent(new FlowLayout(FlowLayout.LEFT, 0, 5));
+        left.add(betPlacedSwitch);
+        left.add(Box.createHorizontalStrut(10));
+        left.add(Theme.label("Apostei nesta mão", Theme.BODY_BOLD, Theme.TEXT));
+        row.add(left, BorderLayout.CENTER);
+        JPanel amount = Theme.transparent(new BorderLayout(6, 0));
+        amount.add(stakeField, BorderLayout.CENTER);
+        amount.add(Theme.label("€", Theme.BODY_BOLD, Theme.TEXT_MUTED), BorderLayout.EAST);
+        row.add(amount, BorderLayout.EAST);
+        gbc.insets = new Insets(8, 0, 0, 0);
+        content.add(row, gbc);
+
+        betEffectLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_DIM);
+        gbc.insets = new Insets(6, 0, 12, 0);
+        content.add(betEffectLabel, gbc);
+        return content;
+    }
+
+    private void onBetChoiceTouched() {
+        if (!syncingBetChoice) {
+            betChoiceTouched = true;
+            mainFrame.onBetChoiceChanged();
+        }
+    }
+
+    private JComponent buildComparisonCard() {
+        RoundedPanel card = Theme.card("Regras ou não: a diferença");
+        JPanel content = Theme.transparent(new GridBagLayout());
+        GridBagConstraints gbc = vertical();
+
+        realBankrollLabel = Theme.label("-", Theme.BODY_BOLD, Theme.TEXT);
+        rulesBankrollLabel = Theme.label("-", Theme.BODY_BOLD, Theme.TEXT);
+        alwaysBankrollLabel = Theme.label("-", Theme.BODY_BOLD, Theme.TEXT);
+        content.add(comparisonRow("A tua banca", realBankrollLabel,
+                "Só as mãos em que disseste que apostaste"), gbc);
+        gbc.insets = new Insets(8, 0, 0, 0);
+        content.add(comparisonRow("Segundo as regras", rulesBankrollLabel,
+                "Banca se apostasses sempre que a app diz, e só nessas mãos, o valor recomendado"), gbc);
+        content.add(comparisonRow("Em todas as mãos", alwaysBankrollLabel,
+                "Banca se apostasses em todas as mãos registadas: o recomendado quando a app diz, a aposta mínima nas outras"), gbc);
+
+        withSignalLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_MUTED);
+        withSignalMoneyLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_MUTED);
+        withoutSignalLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_MUTED);
+        withoutSignalMoneyLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_MUTED);
+
+        gbc.insets = new Insets(16, 0, 0, 0);
+        content.add(Theme.label("Mãos em que a app dizia APOSTAR", Theme.SMALL_BOLD, Theme.POSITIVE), gbc);
+        gbc.insets = new Insets(3, 0, 0, 0);
+        content.add(withSignalLabel, gbc);
+        content.add(withSignalMoneyLabel, gbc);
+
+        gbc.insets = new Insets(12, 0, 0, 0);
+        content.add(Theme.label("Mãos em que a app dizia ESPERAR", Theme.SMALL_BOLD, Theme.WARNING), gbc);
+        gbc.insets = new Insets(3, 0, 0, 0);
+        content.add(withoutSignalLabel, gbc);
+        content.add(withoutSignalMoneyLabel, gbc);
+
+        card.add(content, BorderLayout.CENTER);
+        return card;
+    }
+
+    private static JComponent comparisonRow(String caption, JLabel value, String tooltip) {
+        JPanel row = Theme.transparent(new BorderLayout(8, 0));
+        row.add(Theme.label(caption, Theme.BODY, Theme.TEXT_MUTED), BorderLayout.WEST);
+        row.add(value, BorderLayout.EAST);
+        row.setToolTipText(tooltip);
+        return row;
+    }
+
     private JComponent buildResultsCard() {
         RoundedPanel card = Theme.card("Registar resultado");
         JPanel grid = Theme.transparent(new GridLayout(0, 2, 8, 8));
@@ -533,7 +657,10 @@ public class CountPanel extends JPanel {
         split.addActionListener(e -> showSplitDialog());
         grid.add(split);
 
-        card.add(grid, BorderLayout.CENTER);
+        JPanel center = Theme.transparent(new BorderLayout());
+        center.add(buildBetChoice(), BorderLayout.NORTH);
+        center.add(grid, BorderLayout.CENTER);
+        card.add(center, BorderLayout.CENTER);
 
         FlatButton newSession = new FlatButton("Nova sessão (repor banca e estatísticas)", FlatButton.Style.GHOST);
         newSession.addActionListener(e -> mainFrame.startNewSession());
@@ -547,12 +674,12 @@ public class CountPanel extends JPanel {
     private FlatButton resultButton(String text, FlatButton.Style style, WagerResultType type) {
         FlatButton button = new FlatButton(text, style);
         button.setBorder(new EmptyBorder(10, 6, 10, 6));
-        button.addActionListener(e -> mainFrame.registerSingleSettlement(type));
+        button.addActionListener(e -> mainFrame.registerSingleSettlement(type, isBetPlaced(), getStakeText()));
         return button;
     }
 
     private JComponent buildStatsCard() {
-        RoundedPanel card = Theme.card("Sessão");
+        RoundedPanel card = Theme.card("Sessão (mãos com aposta)");
         JPanel grid = Theme.transparent(new GridLayout(0, 4, 8, 10));
 
         roundsLabel = Theme.label("0", Theme.NUMBER_SMALL, Theme.TEXT);
@@ -636,7 +763,7 @@ public class CountPanel extends JPanel {
             WagerResultType first = (WagerResultType) hand1Combo.getSelectedItem();
             WagerResultType second = (WagerResultType) hand2Combo.getSelectedItem();
             if (first != null && second != null) {
-                mainFrame.registerSplitSettlement(first, second);
+                mainFrame.registerSplitSettlement(first, second, isBetPlaced(), getStakeText());
             }
         }
     }
@@ -733,7 +860,6 @@ public class CountPanel extends JPanel {
             model.setMaximum((double) rules.getNumberOfDecks());
             decksRemainingSpinner.setValue(Math.min(decksRemaining, rules.getNumberOfDecks()));
             applyModeVisibility(mode);
-            updateRulesSummary(rules);
         } finally {
             syncingControls = false;
         }
@@ -956,6 +1082,78 @@ public class CountPanel extends JPanel {
             shouldPlayLabel.setText(" ");
             betReasonLabel.setText(" ");
         }
+    }
+
+    public boolean isBetPlaced() {
+        return betPlacedSwitch.isSelected();
+    }
+
+    public String getStakeText() {
+        return stakeField.getText();
+    }
+
+    /*
+     * Mão nova: "Apostei nesta mão" volta a seguir a indicação da app.
+     */
+    public void resetBetChoice() {
+        betChoiceTouched = false;
+    }
+
+    /*
+     * indication: a indicação que conta para esta mão.
+     * fixed: true se já ficou fixa (não muda com as cartas desta mão).
+     */
+    public void updateBetChoice(BetDecision indication, boolean fixed, double minBet) {
+        boolean play = indication.shouldPlay();
+        indicationLabel.setText((fixed ? "Nesta mão a app disse: " : "A app diz: ")
+                + (play ? "apostar " + formatMoney(indication.getRecommendedBet()) : "esperar"));
+        indicationLabel.setForeground(play ? Theme.POSITIVE : Theme.WARNING);
+
+        if (!betChoiceTouched) {
+            syncingBetChoice = true;
+            try {
+                betPlacedSwitch.setSelected(play);
+                stakeField.setText(String.format(Locale.US, "%.2f", play ? indication.getRecommendedBet() : minBet));
+            } finally {
+                syncingBetChoice = false;
+            }
+        }
+
+        if (!betPlacedSwitch.isSelected()) {
+            betEffectLabel.setText("Sem aposta: conta só para a comparação, a banca não muda.");
+        } else if (play) {
+            betEffectLabel.setText("Conta na banca, como aposta segundo as regras.");
+        } else {
+            betEffectLabel.setText("Conta na banca, como aposta fora das regras.");
+        }
+    }
+
+    public void updateComparison(SessionStats stats, BetComparison comparison) {
+        double initial = stats.getInitialBankroll();
+        setComparisonBankroll(realBankrollLabel, initial, stats.getProfit());
+        setComparisonBankroll(rulesBankrollLabel, initial, comparison.getRulesProfit());
+        setComparisonBankroll(alwaysBankrollLabel, initial, comparison.getAlwaysBetProfit());
+
+        updateGroup(comparison.getWithSignal(), withSignalLabel, withSignalMoneyLabel, "recomendado");
+        updateGroup(comparison.getWithoutSignal(), withoutSignalLabel, withoutSignalMoneyLabel, "todas à mínima");
+    }
+
+    private static void setComparisonBankroll(JLabel label, double initial, double profit) {
+        label.setText(formatMoney(initial + profit) + "  (" + signedMoney(profit) + ")");
+        label.setForeground(Theme.colorForSigned(profit));
+    }
+
+    private static void updateGroup(BetComparison.Group group, JLabel counts, JLabel money, String reference) {
+        counts.setText(group.getRounds() + (group.getRounds() == 1 ? " ronda" : " rondas")
+                + "  ·  " + group.getWins() + " ganhas, " + group.getLosses() + " perdidas, "
+                + group.getPushes() + " push");
+        money.setText("Apostaste em " + group.getBetRounds() + ": " + signedMoney(group.getRealProfit())
+                + "  ·  " + reference + ": " + signedMoney(group.getTheoreticalProfit()));
+    }
+
+    private static String signedMoney(double value) {
+        double rounded = Math.round(value * 100.0) / 100.0;
+        return (rounded > 0 ? "+" : "") + formatMoney(rounded);
     }
 
     private static String escape(String text) {

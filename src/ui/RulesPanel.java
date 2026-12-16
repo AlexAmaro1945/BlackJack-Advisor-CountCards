@@ -1,18 +1,22 @@
 package ui;
 
 import model.BetSizingConfig;
+import model.CalculationMode;
+import model.CasinoProfile;
 import model.DoubleRule;
 import model.HoleCardRule;
 import model.Rules;
+import persistence.CasinoProfileRepository;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
+import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
 
 /*
- * Ecrã de regras e banca.
+ * Ecrã inicial: perfil do casino, regras, banca e método de jogo.
  *
  * - É o primeiro ecrã ao abrir a app (já preenchido com o que ficou guardado).
  * - Volta a aparecer quando o utilizador carrega em "Rules" no ecrã de jogo.
@@ -20,6 +24,8 @@ import java.util.Locale;
  * Nada é aplicado enquanto o utilizador não confirma: só no botão
  * "Entrar na mesa" / "Guardar e voltar" é que o MainFrame recebe as
  * novas regras e a nova configuração da banca (e grava tudo em disco).
+ * A exceção são os perfis de casino: criar, guardar, mudar o nome e apagar
+ * ficam logo gravados.
  */
 public class RulesPanel extends JPanel {
 
@@ -33,7 +39,10 @@ public class RulesPanel extends JPanel {
                         double chipStep,
                         double minEdgeToPlay,
                         double maxBetFractionOfBankroll,
-                        boolean cashOutEnabled) {
+                        boolean cashOutEnabled,
+                        CalculationMode calculationMode,
+                        boolean newSession,
+                        CasinoProfile profile) {
     }
 
     public interface Listener {
@@ -43,6 +52,24 @@ public class RulesPanel extends JPanel {
     }
 
     private final Listener listener;
+    private final CasinoProfileRepository profileRepository;
+
+    // --- Perfis de casino ---
+    private static final String NO_PROFILE = "Sem perfil";
+    private final JComboBox<Object> profileCombo = new JComboBox<>();
+    private final FlatButton createProfileButton = new FlatButton("Criar perfil…", FlatButton.Style.INFO);
+    private final FlatButton saveProfileButton = new FlatButton("Guardar alterações", FlatButton.Style.NEUTRAL);
+    private final FlatButton renameProfileButton = new FlatButton("Mudar nome…", FlatButton.Style.GHOST);
+    private final FlatButton deleteProfileButton = new FlatButton("Apagar", FlatButton.Style.GHOST);
+    private final JLabel profileHintLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_DIM);
+    private CasinoProfile selectedProfile;
+    private boolean syncingProfiles = false;
+
+    private final SegmentedControl<CalculationMode> modeControl = new SegmentedControl<>(
+            List.of(CalculationMode.TC_APPROX_SHOE, CalculationMode.EXACT_COMPOSITION),
+            List.of("Contagem Hi-Lo", "Cartas exatas"));
+    private final ToggleSwitch newSessionSwitch = new ToggleSwitch(false);
+    private final JLabel bankrollHintLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_DIM);
 
     private final SegmentedControl<Integer> decksControl = new SegmentedControl<>(
             List.of(1, 2, 4, 6, 8), List.of("1", "2", "4", "6", "8"));
@@ -78,8 +105,9 @@ public class RulesPanel extends JPanel {
     private final FlatButton confirmButton = new FlatButton("Entrar na mesa  →", FlatButton.Style.PRIMARY);
     private final FlatButton cancelButton = new FlatButton("Cancelar", FlatButton.Style.GHOST);
 
-    public RulesPanel(Listener listener) {
+    public RulesPanel(Listener listener, CasinoProfileRepository profileRepository) {
         this.listener = listener;
+        this.profileRepository = profileRepository;
 
         setLayout(new BorderLayout());
         setBackground(Theme.BACKGROUND);
@@ -103,13 +131,47 @@ public class RulesPanel extends JPanel {
 
         confirmButton.addActionListener(e -> confirm());
         cancelButton.addActionListener(e -> listener.onRulesCancelled());
+
+        profileCombo.addActionListener(e -> {
+            if (!syncingProfiles) {
+                onProfileChosen();
+            }
+        });
+        createProfileButton.addActionListener(e -> createProfile());
+        saveProfileButton.addActionListener(e -> saveSelectedProfile());
+        renameProfileButton.addActionListener(e -> renameSelectedProfile());
+        deleteProfileButton.addActionListener(e -> deleteSelectedProfile());
     }
 
     /*
      * Preenche o ecrã com as regras/banca atuais.
      * firstScreen = true no arranque da app (não há "Cancelar" porque ainda não há mesa).
      */
-    public void load(Rules rules, BetSizingConfig config, boolean cashOutEnabled, boolean firstScreen) {
+    public void load(Rules rules, BetSizingConfig config, boolean cashOutEnabled,
+                     CalculationMode mode, CasinoProfile activeProfile, boolean firstScreen) {
+        showTableSettings(rules, config.getMinBet(), config.getMaxBet(), config.getChipStep(), cashOutEnabled);
+        refreshProfiles(activeProfile);
+
+        bankrollField.setText(plain(config.getInitialBankroll()));
+        minEdgeField.setText(plain(config.getMinEdgeToPlay()));
+        capField.setText(plain(config.getMaxBetPercentOfBankroll() * 100.0));
+        modeControl.setSelected(mode);
+        newSessionSwitch.setSelected(false);
+        bankrollHintLabel.setText("<html>Banca atual: " + plain(config.getCurrentBankroll())
+                + " €. Mudar a banca inicial mantém o lucro já feito, a não ser que comeces uma sessão nova.</html>");
+
+        errorLabel.setText(" ");
+        cancelButton.setVisible(!firstScreen);
+        confirmButton.setText(firstScreen ? "Entrar na mesa  →" : "Guardar e voltar à mesa");
+        subtitleLabel.setText(firstScreen
+                ? "Escolhe o casino, a banca e o método de jogo antes de começar. Fica tudo guardado para a próxima vez."
+                : "Altera o que precisares. As mudanças são aplicadas e guardadas quando voltares à mesa.");
+    }
+
+    /*
+     * Preenche tudo o que depende do casino (o que um perfil guarda).
+     */
+    private void showTableSettings(Rules rules, double minBet, double maxBet, double chipStep, boolean cashOutEnabled) {
         decksControl.setSelected(closest(rules.getNumberOfDecks(), new int[]{1, 2, 4, 6, 8}));
         soft17Control.setSelected(rules.isDealerHitsSoft17());
         payoutControl.setSelected(closestPayout(rules.getBlackjackPayout()));
@@ -125,19 +187,9 @@ public class RulesPanel extends JPanel {
         hitSplitAcesSwitch.setSelected(rules.isHitSplitAcesAllowed());
         cashOutSwitch.setSelected(cashOutEnabled);
 
-        bankrollField.setText(plain(config.getInitialBankroll()));
-        minBetField.setText(plain(config.getMinBet()));
-        maxBetField.setText(plain(config.getMaxBet()));
-        chipStepField.setText(plain(config.getChipStep()));
-        minEdgeField.setText(plain(config.getMinEdgeToPlay()));
-        capField.setText(plain(config.getMaxBetPercentOfBankroll() * 100.0));
-
-        errorLabel.setText(" ");
-        cancelButton.setVisible(!firstScreen);
-        confirmButton.setText(firstScreen ? "Entrar na mesa  →" : "Guardar e voltar à mesa");
-        subtitleLabel.setText(firstScreen
-                ? "Confirma as regras da mesa e a banca antes de começar. Ficam guardadas para a próxima vez."
-                : "Altera o que precisares. As mudanças são aplicadas e guardadas quando voltares à mesa.");
+        minBetField.setText(plain(minBet));
+        maxBetField.setText(plain(maxBet));
+        chipStepField.setText(plain(chipStep));
     }
 
     // ---------------------------------------------------------------------
@@ -151,11 +203,12 @@ public class RulesPanel extends JPanel {
         JPanel titles = Theme.transparent(new GridLayout(0, 1, 0, 4));
         titles.add(title);
         titles.add(subtitleLabel);
-        hero.add(titles, BorderLayout.CENTER);
+        hero.add(titles, BorderLayout.NORTH);
+        hero.add(buildProfileCard(), BorderLayout.CENTER);
 
         JPanel presets = Theme.transparent(new FlowLayout(FlowLayout.LEFT, 8, 0));
         presets.setBorder(new EmptyBorder(14, 0, 0, 0));
-        presets.add(Theme.label("Perfis rápidos:", Theme.BODY_BOLD, Theme.TEXT_MUTED));
+        presets.add(Theme.label("Regras de partida:", Theme.BODY_BOLD, Theme.TEXT_MUTED));
         presets.add(presetButton("Casino português", this::presetPortugal,
                 "Portaria 1364/2001: 6 baralhos, S17, 3:2, double 9-11, DAS, desistir exceto vs Ás"));
         presets.add(presetButton("Las Vegas (Strip)", this::presetVegas,
@@ -171,6 +224,11 @@ public class RulesPanel extends JPanel {
         FlatButton button = new FlatButton(text, FlatButton.Style.GHOST);
         button.setToolTipText(tooltip);
         button.addActionListener(e -> {
+            if (!confirmLeavingProfile()) {
+                return;
+            }
+            // Um modelo é só um ponto de partida: nunca altera o perfil que estava escolhido
+            refreshProfiles(null);
             action.run();
             errorLabel.setText(" ");
         });
@@ -223,7 +281,14 @@ public class RulesPanel extends JPanel {
     }
 
     private JComponent buildBankrollCard() {
-        RoundedPanel card = Theme.card("Banca e apostas");
+        RoundedPanel card = Theme.card("Banca e método de jogo");
+        JPanel method = Theme.transparent(new BorderLayout(0, 4));
+        method.setBorder(new EmptyBorder(0, 0, 12, 0));
+        method.add(Theme.label("Método de jogo", Theme.SMALL_BOLD, Theme.TEXT_MUTED), BorderLayout.NORTH);
+        method.add(modeControl, BorderLayout.CENTER);
+        method.add(Theme.label("Hi-Lo: contas com +1/−1  ·  Exatas: escreves as cartas que saem",
+                Theme.SMALL, Theme.TEXT_DIM), BorderLayout.SOUTH);
+
         JPanel grid = Theme.transparent(new GridLayout(0, 2, 12, 10));
 
         grid.add(field("Banca inicial (€)", bankrollField));
@@ -233,13 +298,21 @@ public class RulesPanel extends JPanel {
         grid.add(field("Vantagem mínima para jogar (%)", minEdgeField));
         grid.add(field("Aposta máx. em % da banca", capField));
 
-        card.add(grid, BorderLayout.CENTER);
+        JPanel center = Theme.transparent(new BorderLayout());
+        center.add(method, BorderLayout.NORTH);
+        center.add(grid, BorderLayout.CENTER);
+        card.add(center, BorderLayout.CENTER);
 
-        JLabel hint = Theme.label(
-                "<html>Mudar a banca inicial mantém o lucro já feito. Para começar do zero usa \"Nova sessão\" na mesa.</html>",
-                Theme.SMALL, Theme.TEXT_DIM);
-        hint.setBorder(new EmptyBorder(12, 0, 0, 0));
-        card.add(hint, BorderLayout.SOUTH);
+        JPanel south = Theme.transparent(new GridBagLayout());
+        south.setBorder(new EmptyBorder(8, 0, 0, 0));
+        int r = addRow(south, 0, "Começar sessão nova", "Repõe a banca inicial e apaga lucro e estatísticas", newSessionSwitch);
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.gridy = r;
+        gbc.gridwidth = 2;
+        gbc.weightx = 1.0;
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+        south.add(bankrollHintLabel, gbc);
+        card.add(south, BorderLayout.SOUTH);
         return card;
     }
 
@@ -365,41 +438,249 @@ public class RulesPanel extends JPanel {
     private void confirm() {
         try {
             double bankroll = parse(bankrollField, "Banca inicial");
-            double minBet = parse(minBetField, "Aposta mínima");
-            double maxBet = parse(maxBetField, "Aposta máxima");
-            double chip = parse(chipStepField, "Ficha / step");
             double minEdge = parseAllowNegative(minEdgeField, "Vantagem mínima");
             double cap = parse(capField, "Aposta máx. em % da banca");
-
-            if (minBet > maxBet) {
-                throw new IllegalArgumentException("A aposta mínima não pode ser maior que a máxima.");
-            }
             if (cap > 100) {
                 throw new IllegalArgumentException("A % máxima da banca tem de ser no máximo 100.");
             }
 
-            Rules rules = new Rules(
-                    decksControl.getSelected(),
-                    soft17Control.getSelected(),
-                    dasSwitch.isSelected(),
-                    surrenderSwitch.isSelected()
-            );
-            rules.setSurrenderVsAceAllowed(surrenderVsAceSwitch.isSelected());
-            rules.setBlackjackPayout(payoutControl.getSelected());
-            rules.setHoleCardRule(holeCardControl.getSelected());
-            rules.setDoubleRule(doubleControl.getSelected());
-            rules.setMaxSplitHands(splitControl.getSelected());
-            rules.setResplitAcesAllowed(resplitAcesSwitch.isSelected());
-            rules.setHitSplitAcesAllowed(hitSplitAcesSwitch.isSelected());
+            // Também valida os limites de aposta, mesmo sem perfil escolhido
+            CasinoProfile table = readTable(
+                    selectedProfile == null ? "" : selectedProfile.id(),
+                    selectedProfile == null ? "" : selectedProfile.name());
 
             errorLabel.setText(" ");
             listener.onRulesConfirmed(new Setup(
-                    rules, bankroll, minBet, maxBet, chip, minEdge, cap / 100.0, cashOutSwitch.isSelected()));
+                    table.rules(), bankroll, table.minBet(), table.maxBet(), table.chipStep(),
+                    minEdge, cap / 100.0, table.cashOutEnabled(),
+                    modeControl.getSelected(), newSessionSwitch.isSelected(),
+                    selectedProfile == null ? null : table));
         } catch (IllegalArgumentException ex) {
             errorLabel.setText(ex.getMessage());
         }
     }
 
+    /*
+     * Lê do ecrã tudo o que um perfil de casino guarda.
+     */
+    private CasinoProfile readTable(String id, String name) {
+        double minBet = parse(minBetField, "Aposta mínima");
+        double maxBet = parse(maxBetField, "Aposta máxima");
+        double chip = parse(chipStepField, "Ficha / step");
+        if (minBet > maxBet) {
+            throw new IllegalArgumentException("A aposta mínima não pode ser maior que a máxima.");
+        }
+
+        Rules rules = new Rules(
+                decksControl.getSelected(),
+                soft17Control.getSelected(),
+                dasSwitch.isSelected(),
+                surrenderSwitch.isSelected()
+        );
+        rules.setSurrenderVsAceAllowed(surrenderVsAceSwitch.isSelected());
+        rules.setBlackjackPayout(payoutControl.getSelected());
+        rules.setHoleCardRule(holeCardControl.getSelected());
+        rules.setDoubleRule(doubleControl.getSelected());
+        rules.setMaxSplitHands(splitControl.getSelected());
+        rules.setResplitAcesAllowed(resplitAcesSwitch.isSelected());
+        rules.setHitSplitAcesAllowed(hitSplitAcesSwitch.isSelected());
+
+        return new CasinoProfile(id, name, rules, minBet, maxBet, chip, cashOutSwitch.isSelected());
+    }
+
+    // ---------------------------------------------------------------------
+    // Perfis de casino
+    // ---------------------------------------------------------------------
+
+    private JComponent buildProfileCard() {
+        RoundedPanel card = Theme.card("O meu casino");
+
+        JPanel row = Theme.transparent(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        profileCombo.setPreferredSize(new Dimension(260, 36));
+        profileCombo.setFont(Theme.BODY_BOLD);
+        row.add(profileCombo);
+        row.add(createProfileButton);
+        row.add(saveProfileButton);
+        row.add(renameProfileButton);
+        row.add(deleteProfileButton);
+        card.add(row, BorderLayout.CENTER);
+
+        profileHintLabel.setBorder(new EmptyBorder(8, 8, 0, 0));
+        card.add(profileHintLabel, BorderLayout.SOUTH);
+
+        JPanel wrap = Theme.transparent(new BorderLayout());
+        wrap.setBorder(new EmptyBorder(10, 0, 0, 0));
+        wrap.add(card, BorderLayout.CENTER);
+        return wrap;
+    }
+
+    /*
+     * Volta a encher a lista e escolhe o perfil dado (null = sem perfil).
+     * Não mexe nas regras que estão no ecrã.
+     */
+    private void refreshProfiles(CasinoProfile selected) {
+        syncingProfiles = true;
+        try {
+            profileCombo.removeAllItems();
+            profileCombo.addItem(NO_PROFILE);
+            Object toSelect = NO_PROFILE;
+            for (CasinoProfile profile : profileRepository.getAll()) {
+                profileCombo.addItem(profile);
+                if (selected != null && profile.id().equals(selected.id())) {
+                    toSelect = profile;
+                }
+            }
+            profileCombo.setSelectedItem(toSelect);
+            selectedProfile = toSelect instanceof CasinoProfile profile ? profile : null;
+        } finally {
+            syncingProfiles = false;
+        }
+
+        boolean hasProfile = selectedProfile != null;
+        saveProfileButton.setEnabled(hasProfile);
+        renameProfileButton.setEnabled(hasProfile);
+        deleteProfileButton.setEnabled(hasProfile);
+        profileHintLabel.setText(hasProfile
+                ? "Se mudares regras ou limites, ficam guardados neste perfil quando entrares na mesa."
+                : "Escolhe as regras e os limites do teu casino e carrega em \"Criar perfil…\" para os guardar com um nome.");
+    }
+
+    private void onProfileChosen() {
+        CasinoProfile chosen = profileCombo.getSelectedItem() instanceof CasinoProfile profile ? profile : null;
+
+        if (!confirmLeavingProfile()) {
+            refreshProfiles(selectedProfile);
+            return;
+        }
+
+        // Relê do repositório: o perfil pode ter acabado de ser guardado
+        chosen = chosen == null ? null : profileRepository.findById(chosen.id());
+        refreshProfiles(chosen);
+        if (chosen != null) {
+            showTableSettings(chosen.rules(), chosen.minBet(), chosen.maxBet(), chosen.chipStep(), chosen.cashOutEnabled());
+        }
+        errorLabel.setText(" ");
+    }
+
+    /*
+     * Se o perfil escolhido tem alterações por guardar, pergunta o que fazer.
+     * Devolve false se o utilizador quiser ficar onde está.
+     */
+    private boolean confirmLeavingProfile() {
+        if (selectedProfile == null) {
+            return true;
+        }
+        try {
+            CasinoProfile onScreen = readTable(selectedProfile.id(), selectedProfile.name());
+            if (selectedProfile.hasSettings(onScreen.rules(), onScreen.minBet(), onScreen.maxBet(),
+                    onScreen.chipStep(), onScreen.cashOutEnabled())) {
+                return true;
+            }
+        } catch (IllegalArgumentException invalidField) {
+            // Há um valor inválido escrito: conta como alteração por guardar
+        }
+
+        Object[] options = {"Guardar", "Não guardar", "Cancelar"};
+        int answer = JOptionPane.showOptionDialog(this,
+                "O perfil \"" + selectedProfile.name() + "\" tem alterações por guardar.",
+                "Perfil do casino", JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE,
+                null, options, options[0]);
+        if (answer == 0) {
+            return saveSelectedProfile();
+        }
+        return answer == 1;
+    }
+
+    private void createProfile() {
+        String name = askProfileName("Nome do perfil (por exemplo, o nome do casino):", "", null);
+        if (name == null) {
+            return;
+        }
+        try {
+            store(readTable(CasinoProfileRepository.newId(), name), "Perfil \"" + name + "\" criado.");
+        } catch (IllegalArgumentException ex) {
+            errorLabel.setText(ex.getMessage());
+        }
+    }
+
+    private boolean saveSelectedProfile() {
+        if (selectedProfile == null) {
+            return false;
+        }
+        try {
+            return store(readTable(selectedProfile.id(), selectedProfile.name()),
+                    "Perfil \"" + selectedProfile.name() + "\" guardado.");
+        } catch (IllegalArgumentException ex) {
+            errorLabel.setText(ex.getMessage());
+            return false;
+        }
+    }
+
+    private void renameSelectedProfile() {
+        if (selectedProfile == null) {
+            return;
+        }
+        String name = askProfileName("Novo nome do perfil:", selectedProfile.name(), selectedProfile.id());
+        if (name != null) {
+            store(selectedProfile.withName(name), "O perfil chama-se agora \"" + name + "\".");
+        }
+    }
+
+    private void deleteSelectedProfile() {
+        if (selectedProfile == null) {
+            return;
+        }
+        int answer = JOptionPane.showConfirmDialog(this,
+                "Apagar o perfil \"" + selectedProfile.name() + "\"? Não dá para desfazer.",
+                "Apagar perfil", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+        if (answer != JOptionPane.YES_OPTION) {
+            return;
+        }
+        try {
+            profileRepository.delete(selectedProfile.id());
+            refreshProfiles(null);
+            profileHintLabel.setText("Perfil apagado. As regras continuam no ecrã.");
+            errorLabel.setText(" ");
+        } catch (IOException ex) {
+            errorLabel.setText("Não foi possível apagar o perfil: " + ex.getMessage());
+        }
+    }
+
+    private boolean store(CasinoProfile profile, String message) {
+        try {
+            profileRepository.save(profile);
+        } catch (IOException ex) {
+            errorLabel.setText("Não foi possível gravar o perfil: " + ex.getMessage());
+            return false;
+        }
+        refreshProfiles(profile);
+        profileHintLabel.setText(message);
+        errorLabel.setText(" ");
+        return true;
+    }
+
+    /*
+     * Pede um nome até ser válido. Devolve null se o utilizador cancelar.
+     */
+    private String askProfileName(String message, String initial, String exceptId) {
+        String name = initial;
+        String text = message;
+        while (true) {
+            Object answer = JOptionPane.showInputDialog(this, text, "Perfil do casino",
+                    JOptionPane.PLAIN_MESSAGE, null, null, name);
+            if (answer == null) {
+                return null;
+            }
+            name = answer.toString().trim();
+            if (name.isEmpty()) {
+                text = "O nome não pode ficar vazio.\n" + message;
+            } else if (profileRepository.isNameTaken(name, exceptId)) {
+                text = "Já existe um perfil com esse nome.\n" + message;
+            } else {
+                return name;
+            }
+        }
+    }
     public void showError(String message) {
         errorLabel.setText(message);
     }

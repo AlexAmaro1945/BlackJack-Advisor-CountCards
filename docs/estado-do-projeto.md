@@ -21,7 +21,9 @@ Aproximações que ficam (documentadas no código):
 - Em ENHC + OBO, um double rebentado antes do BJ do dealer conta como se só perdesse a aposta original.
 - Os índices do Illustrious 18 são os de multi-baralho; a tabela de estratégia básica é a de 4-8 baralhos (o EV do motor é que manda).
 
-Por fazer: perfis de casino (10), botões de resultado para seguro e surrender (11), guardar as cartas conhecidas e a hole card (12), registar a aposta real (13), ferramenta de build.
+Feito depois: perfis de casino (10), aposta real por mão (13), registo de mãos sem aposta com comparação da banca.
+
+Por fazer: botões de resultado para seguro e surrender (11), guardar a hole card (12), ferramenta de build.
 
 ---
 

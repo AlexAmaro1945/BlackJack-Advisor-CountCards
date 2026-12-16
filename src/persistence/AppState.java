@@ -1,5 +1,7 @@
 package persistence;
 
+import model.BetComparison;
+
 public class AppState {
 
     private String calculationMode;
@@ -45,6 +47,27 @@ public class AppState {
     private int doubleLosses;
     private int doublePushes;
     private int splitRounds;
+
+    private BetComparison betComparison = new BetComparison();
+
+    // Perfil de casino em uso (id), ou vazio se não houver nenhum
+    private String activeProfileId = "";
+
+    public BetComparison getBetComparison() {
+        return betComparison;
+    }
+
+    public void setBetComparison(BetComparison betComparison) {
+        this.betComparison = betComparison;
+    }
+
+    public String getActiveProfileId() {
+        return activeProfileId;
+    }
+
+    public void setActiveProfileId(String activeProfileId) {
+        this.activeProfileId = activeProfileId;
+    }
 
     public String getCalculationMode() {
         return calculationMode;

@@ -1,5 +1,7 @@
 package persistence;
 
+import model.BetComparison;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -71,6 +73,10 @@ public class AppStateRepository {
         p.setProperty("doubleLosses", String.valueOf(state.getDoubleLosses()));
         p.setProperty("doublePushes", String.valueOf(state.getDoublePushes()));
         p.setProperty("splitRounds", String.valueOf(state.getSplitRounds()));
+
+        put(p, "activeProfileId", state.getActiveProfileId());
+        putGroup(p, "withSignal.", state.getBetComparison().getWithSignal());
+        putGroup(p, "withoutSignal.", state.getBetComparison().getWithoutSignal());
 
         try {
             Files.createDirectories(DIRECTORY);
@@ -149,7 +155,43 @@ public class AppStateRepository {
         state.setDoublePushes(readInt(p, "doublePushes", 0));
         state.setSplitRounds(readInt(p, "splitRounds", 0));
 
+        state.setActiveProfileId(p.getProperty("activeProfileId", ""));
+
+        if (p.containsKey("withSignal.rounds")) {
+            readGroup(p, "withSignal.", state.getBetComparison().getWithSignal());
+            readGroup(p, "withoutSignal.", state.getBetComparison().getWithoutSignal());
+        } else {
+            // Ficheiro de uma versão anterior: só se podia registar com a aposta
+            // recomendada, por isso tudo o que está guardado foi segundo as regras
+            double profit = state.getStatsCurrentBankroll() - state.getStatsInitialBankroll();
+            state.getBetComparison().getWithSignal().restore(
+                    state.getRoundsResolved(), state.getRoundsResolved(),
+                    state.getWins(), state.getLosses(), state.getPushes(),
+                    profit, profit);
+        }
+
         return state;
+    }
+
+    private void putGroup(Properties p, String prefix, BetComparison.Group group) {
+        p.setProperty(prefix + "rounds", String.valueOf(group.getRounds()));
+        p.setProperty(prefix + "betRounds", String.valueOf(group.getBetRounds()));
+        p.setProperty(prefix + "wins", String.valueOf(group.getWins()));
+        p.setProperty(prefix + "losses", String.valueOf(group.getLosses()));
+        p.setProperty(prefix + "pushes", String.valueOf(group.getPushes()));
+        p.setProperty(prefix + "theoreticalProfit", String.valueOf(group.getTheoreticalProfit()));
+        p.setProperty(prefix + "realProfit", String.valueOf(group.getRealProfit()));
+    }
+
+    private void readGroup(Properties p, String prefix, BetComparison.Group group) {
+        group.restore(
+                readInt(p, prefix + "rounds", 0),
+                readInt(p, prefix + "betRounds", 0),
+                readInt(p, prefix + "wins", 0),
+                readInt(p, prefix + "losses", 0),
+                readInt(p, prefix + "pushes", 0),
+                readDouble(p, prefix + "theoreticalProfit", 0.0),
+                readDouble(p, prefix + "realProfit", 0.0));
     }
 
     private void put(Properties p, String key, String value) {

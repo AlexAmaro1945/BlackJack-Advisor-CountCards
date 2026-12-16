@@ -15,8 +15,21 @@ Requer Java 17+.
 
 ## Como funciona
 
-1. **Ecrã de regras** (sempre o primeiro ao abrir): baralhos, S17/H17, pagamento do blackjack, hole card (peek / ENHC / OBO), double, split, DAS, surrender, re-split e hit em ases, cash out, e a configuração da banca (banca inicial, apostas mín./máx., ficha, vantagem mínima, % máxima da banca). Há perfis rápidos (casino português, Las Vegas, europeu sem hole card).
-2. **Mesa**: contagem (Hi-Lo ou cartas exatas), mão atual e jogada recomendada com o EV de cada ação, banca, próxima aposta, registo de resultados e estatísticas. O botão **Rules** no cabeçalho volta ao ecrã de regras.
+1. **Ecrã inicial** (sempre o primeiro ao abrir): o perfil do casino, o método de jogo (contagem Hi-Lo ou cartas exatas) e as regras: baralhos, S17/H17, pagamento do blackjack, hole card (peek / ENHC / OBO), double, split, DAS, surrender, re-split e hit em ases, cash out, e a configuração da banca (banca inicial, apostas mín./máx., ficha, vantagem mínima, % máxima da banca). Há regras de partida (casino português, Las Vegas, europeu sem hole card) e a opção de começar uma sessão nova.
+2. **Mesa**: contagem (Hi-Lo ou cartas exatas), mão atual e jogada recomendada com o EV de cada ação, banca, próxima aposta, registo de resultados e estatísticas. O botão **Rules** no cabeçalho volta ao ecrã inicial.
+
+### Perfis de casino
+
+Em **O meu casino** crias perfis com o nome que quiseres. Cada perfil guarda as regras, os limites de aposta, a ficha e o cash out desse casino. Se mudares alguma coisa com um perfil escolhido, fica guardada nele ao entrar na mesa (ou em "Guardar alterações"). A banca e o método de jogo não fazem parte do perfil. Os perfis ficam em `~/.blackjack-advisor/profiles.properties`.
+
+### Registar mãos com ou sem aposta
+
+Todas as mãos se podem registar, mesmo quando a app diz para esperar. O interruptor **Apostei nesta mão** (e o valor) diz se houve dinheiro na mesa:
+
+- com aposta, conta na banca e nas estatísticas da sessão, pelo valor indicado;
+- sem aposta, a banca não muda e a mão conta só para a comparação.
+
+O cartão **Regras ou não: a diferença** compara a tua banca com a que terias só segundo as regras e com a que terias apostando em todas as mãos (a aposta mínima quando a app diz para esperar). A indicação da app fica fixa quando dizes se apostaste ou analisas a mão, para as cartas dessa mão não a alterarem.
 
 Tudo (regras, banca, estatísticas, contagem e cartas vistas) é gravado em `~/.blackjack-advisor/session.properties` a cada alteração e ao fechar, por isso a configuração mantém-se de uma vez para a outra, seja qual for a pasta de onde a app é lançada. Se existir o ficheiro antigo `blackjack-advisor-session.properties` na pasta atual, é lido uma vez.
 

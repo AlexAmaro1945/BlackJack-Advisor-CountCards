@@ -55,6 +55,20 @@ public class Rules {
         return copy;
     }
 
+    public boolean sameAs(Rules other) {
+        return numberOfDecks == other.numberOfDecks
+                && dealerHitsSoft17 == other.dealerHitsSoft17
+                && doubleAfterSplitAllowed == other.doubleAfterSplitAllowed
+                && surrenderAllowed == other.surrenderAllowed
+                && surrenderVsAceAllowed == other.surrenderVsAceAllowed
+                && Math.abs(blackjackPayout - other.blackjackPayout) < 1e-9
+                && holeCardRule == other.holeCardRule
+                && doubleRule == other.doubleRule
+                && maxSplitHands == other.maxSplitHands
+                && resplitAcesAllowed == other.resplitAcesAllowed
+                && hitSplitAcesAllowed == other.hitSplitAcesAllowed;
+    }
+
     public int getNumberOfDecks() {
         return numberOfDecks;
     }
