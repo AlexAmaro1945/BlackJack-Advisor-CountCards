@@ -49,7 +49,9 @@ public class BankHistoryDialog extends JDialog {
 
     private final JLabel nameLabel = Theme.label(" ", Theme.TITLE, Theme.TEXT);
     private final JLabel dateLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_DIM);
-    private final JLabel moneyLabel = Theme.label(" ", Theme.NUMBER_SMALL, Theme.TEXT);
+    private final JLabel totalLabel = Theme.label(" ", Theme.NUMBER_SMALL, Theme.TEXT);
+    private final JLabel goodLabel = Theme.label(" ", Theme.NUMBER_SMALL, Theme.TEXT);
+    private final JLabel badLabel = Theme.label(" ", Theme.NUMBER_SMALL, Theme.TEXT);
     private final JLabel statsLabel = Theme.label(" ", Theme.BODY, Theme.TEXT_MUTED);
     private final JLabel comparisonLabel = Theme.label(" ", Theme.BODY, Theme.TEXT_MUTED);
     private final JLabel handsNoteLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_DIM);
@@ -57,7 +59,7 @@ public class BankHistoryDialog extends JDialog {
     private final FlatButton deleteButton = new FlatButton("Apagar…", FlatButton.Style.GHOST);
 
     private final DefaultTableModel handsModel = new DefaultTableModel(
-            new Object[]{"Data", "Casino", "A app disse", "Apostei", "Método", "Resultado", "Lucro", "Banca"}, 0) {
+            new Object[]{"Data", "Casino", "A app disse", "Apostei", "Joguei", "Resultado", "Lucro", "Banca"}, 0) {
         @Override
         public boolean isCellEditable(int row, int column) {
             return false;
@@ -105,13 +107,19 @@ public class BankHistoryDialog extends JDialog {
         JPanel summary = Theme.transparent(new GridLayout(0, 1, 0, 5));
         summary.add(nameLabel);
         summary.add(dateLabel);
-        summary.add(moneyLabel);
 
         // Linhas compridas: ocupam a largura toda, por baixo dos botões
-        JPanel totals = Theme.transparent(new GridLayout(0, 1, 0, 5));
-        totals.setBorder(new EmptyBorder(6, 0, 0, 0));
-        totals.add(statsLabel);
-        totals.add(comparisonLabel);
+        JPanel banks = Theme.transparent(new GridLayout(1, 3, 10, 0));
+        banks.add(bankTile("Jogar bem", goodLabel));
+        banks.add(bankTile("Jogar mal", badLabel));
+        banks.add(bankTile("Total", totalLabel));
+        JPanel lines = Theme.transparent(new GridLayout(0, 1, 0, 5));
+        JPanel totals = Theme.transparent(new BorderLayout(0, 8));
+        totals.setBorder(new EmptyBorder(8, 0, 0, 0));
+        totals.add(banks, BorderLayout.NORTH);
+        totals.add(lines, BorderLayout.CENTER);
+        lines.add(statsLabel);
+        lines.add(comparisonLabel);
 
         JPanel buttons = Theme.transparent(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         buttons.add(renameButton);
@@ -148,6 +156,20 @@ public class BankHistoryDialog extends JDialog {
         return card;
     }
 
+    private static JComponent bankTile(String caption, JLabel value) {
+        RoundedPanel tile = new RoundedPanel(Theme.INPUT, Theme.BORDER, 14);
+        tile.setLayout(new BorderLayout(0, 4));
+        tile.setBorder(new EmptyBorder(8, 12, 8, 12));
+        tile.add(Theme.label(caption.toUpperCase(), Theme.SMALL_BOLD, Theme.TEXT_MUTED), BorderLayout.NORTH);
+        tile.add(value, BorderLayout.CENTER);
+        return tile;
+    }
+
+    private static void showBank(JLabel label, double initial, double profit) {
+        label.setText(money(initial + profit) + "  (" + signed(profit) + ")");
+        label.setForeground(Theme.colorForSigned(profit));
+    }
+
     private static JScrollPane scroll(JComponent view, Color background) {
         JScrollPane scroll = new JScrollPane(view);
         scroll.setBorder(null);
@@ -180,9 +202,6 @@ public class BankHistoryDialog extends JDialog {
 
         nameLabel.setText(archive == null ? "Banca atual" : archive.name());
         dateLabel.setText(archive == null ? "Em jogo" : "Guardada em " + archive.archivedAt().format(DATE));
-        moneyLabel.setText("Começou com " + money(s.getStatsInitialBankroll())
-                + "  →  " + money(s.getStatsCurrentBankroll()) + "   (" + signed(item.profit()) + ")");
-        moneyLabel.setForeground(Theme.colorForSigned(item.profit()));
         statsLabel.setText("Com aposta: " + s.getRoundsResolved() + " rondas · " + s.getWins() + " ganhas · "
                 + s.getLosses() + " perdidas · " + s.getPushes() + " push · " + s.getBlackjacks() + " blackjacks · doubles "
                 + s.getDoubleWins() + "/" + s.getDoubleLosses() + "/" + s.getDoublePushes()
@@ -190,9 +209,12 @@ public class BankHistoryDialog extends JDialog {
 
         BetComparison c = s.getBetComparison();
         int rounds = c.getRounds();
-        comparisonLabel.setText("Segundo o método: " + signed(c.getMethod().getProfit())
-                + "  ·  fora do método: " + signed(c.getDeviation().getProfit())
-                + "  ·  se seguisses sempre o método: " + signed(c.getAlwaysMethodProfit()));
+        double initial = s.getStatsInitialBankroll();
+        showBank(goodLabel, initial, c.getMethod().getProfit());
+        showBank(badLabel, initial, c.getDeviation().getProfit());
+        showBank(totalLabel, initial, item.profit());
+        comparisonLabel.setText("Todas começaram em " + money(initial)
+                + "  ·  se jogasses sempre bem: " + signed(c.getAlwaysMethodProfit()));
 
         handsModel.setRowCount(0);
         List<HandLogEntry> hands = s.getHandLog();

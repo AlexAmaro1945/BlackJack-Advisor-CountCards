@@ -5,11 +5,11 @@ package model;
  * Só FOLLOWED conta como "segundo o método"; tudo o resto é um desvio.
  */
 public enum BetCheck {
-    FOLLOWED("Segundo o método"),
-    OVER("Fora: apostei a mais"),
-    UNDER("Fora: apostei a menos"),
-    SHOULD_WAIT("Fora: devia esperar"),
-    SKIPPED("Fora: devia apostar");
+    FOLLOWED("Bem"),
+    OVER("Mal: a mais"),
+    UNDER("Mal: a menos"),
+    SHOULD_WAIT("Mal: devia esperar"),
+    SKIPPED("Mal: devia apostar");
 
     private final String label;
 

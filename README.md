@@ -24,16 +24,15 @@ Em **O meu casino** crias perfis com o nome que quiseres. Cada perfil guarda as 
 
 ### Histórico de bancas
 
-**Nova banca…** (na mesa) ou **Começar banca nova** (no ecrã inicial) começam outra banca do zero e deixam guardar a atual com um nome. Em **Histórico** vês cada banca guardada: lucro, estatísticas, comparação e a lista de jogadas (data, casino, indicação da app, aposta, resultado e banca). Cada uma fica num ficheiro em `~/.blackjack-advisor/bancas/`.
+**Nova banca…** (na mesa) ou **Começar banca nova** (no ecrã inicial) começam outra banca do zero e deixam guardar a atual com um nome. Em **Histórico** vês cada banca guardada: as três bancas (jogar bem, jogar mal e total), estatísticas e a lista de jogadas (data, casino, indicação da app, aposta, resultado e banca). Cada uma fica num ficheiro em `~/.blackjack-advisor/bancas/`.
 
 ### Registar mãos com ou sem aposta
 
-Em **Registar resultado** o campo **Apostei** já vem com o valor que a app manda (0 quando diz para esperar). Se apostaste outro valor, muda-o; 0 quer dizer que não apostaste. Depois carrega no resultado da mão. A app compara o valor com o método e divide a banca em dois lados, no cartão **As tuas apostas**:
+Em **Registar resultado** o campo **Apostei** já vem com o valor que a app manda (0 quando diz para esperar). Se apostaste outro valor, muda-o; 0 quer dizer que não apostaste. Depois carrega no resultado da mão. A app compara o valor com o método e mostra três bancas, todas a começar no mesmo valor:
 
-- **Segundo o método**: apostaste o valor certo no momento certo;
-- **Fora do método**: apostaste a mais, a menos, ou quando devias esperar.
-
-A soma dos dois lados é o lucro da banca. Uma mão sem aposta não mexe na banca. O cartão mostra também a banca que terias se seguisses sempre o método. A indicação da app fica fixa quando mudas o valor ou analisas a mão, para as cartas dessa mão não a alterarem.
+- **Jogar bem**: apostaste o valor certo no momento certo, como o método manda;
+- **Jogar mal**: apostaste a mais, a menos, ou quando devias esperar;
+- **Total**: a tua banca real. O lucro total é a soma dos outros dois. Uma mão sem aposta não mexe em nenhuma. O cartão **As tuas apostas** mostra os pormenores e a banca que terias se seguisses sempre o método. A indicação da app fica fixa quando mudas o valor ou analisas a mão, para as cartas dessa mão não a alterarem.
 
 ## Verificações dos cálculos
 

@@ -81,6 +81,11 @@ public class CountPanel extends JPanel {
     // --- Banca ---
     private JLabel currentBankrollLabel;
     private JLabel sessionProfitLabel;
+    private JLabel goodBankLabel;
+    private JLabel goodBankProfitLabel;
+    private JLabel badBankLabel;
+    private JLabel badBankProfitLabel;
+    private JLabel banksHintLabel;
     private JLabel recommendedBetLabel;
     private JLabel shouldPlayLabel;
     private JLabel betReasonLabel;
@@ -514,9 +519,24 @@ public class CountPanel extends JPanel {
         JPanel top = Theme.transparent(new GridLayout(1, 2, 10, 0));
         currentBankrollLabel = Theme.label("-", Theme.NUMBER, Theme.TEXT);
         sessionProfitLabel = Theme.label("-", Theme.NUMBER_SMALL, Theme.TEXT);
-        top.add(stat("Banca atual", currentBankrollLabel));
-        top.add(stat("Lucro da banca", sessionProfitLabel));
+        top.add(stat("Banca total", currentBankrollLabel));
+        top.add(stat("Lucro total", sessionProfitLabel));
         content.add(top, gbc);
+
+        // Cada lado como se fosse uma banca própria, a começar no mesmo valor
+        goodBankLabel = Theme.label("-", Theme.NUMBER_SMALL, Theme.TEXT);
+        goodBankProfitLabel = Theme.label("-", Theme.BODY_BOLD, Theme.TEXT);
+        badBankLabel = Theme.label("-", Theme.NUMBER_SMALL, Theme.TEXT);
+        badBankProfitLabel = Theme.label("-", Theme.BODY_BOLD, Theme.TEXT);
+        JPanel sides = Theme.transparent(new GridLayout(1, 2, 10, 0));
+        sides.add(bankTile("Jogar bem", goodBankLabel, goodBankProfitLabel));
+        sides.add(bankTile("Jogar mal", badBankLabel, badBankProfitLabel));
+        gbc.insets = new Insets(12, 0, 0, 0);
+        content.add(sides, gbc);
+
+        banksHintLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_DIM);
+        gbc.insets = new Insets(6, 2, 0, 0);
+        content.add(banksHintLabel, gbc);
 
         RoundedPanel betBox = new RoundedPanel(Theme.SURFACE_ALT, Theme.BORDER, 14);
         betBox.setLayout(new BorderLayout(0, 4));
@@ -617,14 +637,14 @@ public class CountPanel extends JPanel {
         deviationSkippedLabel = Theme.label(" ", Theme.SMALL, Theme.TEXT_MUTED);
         alwaysMethodLabel = Theme.label("-", Theme.BODY_BOLD, Theme.TEXT);
 
-        content.add(comparisonRow("Segundo o método", methodProfitLabel), gbc);
+        content.add(comparisonRow("Jogar bem", methodProfitLabel), gbc);
         gbc.insets = new Insets(3, 0, 0, 0);
-        content.add(Theme.label("O valor certo, no momento certo.", Theme.SMALL, Theme.TEXT_DIM), gbc);
+        content.add(Theme.label("Como o método manda: valor e momento certos.", Theme.SMALL, Theme.TEXT_DIM), gbc);
         content.add(methodCountsLabel, gbc);
         content.add(methodWaitsLabel, gbc);
 
         gbc.insets = new Insets(16, 0, 0, 0);
-        content.add(comparisonRow("Fora do método", deviationProfitLabel), gbc);
+        content.add(comparisonRow("Jogar mal", deviationProfitLabel), gbc);
         gbc.insets = new Insets(3, 0, 0, 0);
         content.add(Theme.label("A mais, a menos, ou quando devias esperar.", Theme.SMALL, Theme.TEXT_DIM), gbc);
         content.add(deviationCountsLabel, gbc);
@@ -833,6 +853,18 @@ public class CountPanel extends JPanel {
         tile.setBorder(new EmptyBorder(10, 14, 10, 14));
         tile.add(Theme.label(caption.toUpperCase(), Theme.SMALL_BOLD, Theme.TEXT_MUTED), BorderLayout.NORTH);
         tile.add(value, BorderLayout.CENTER);
+        return tile;
+    }
+
+    private static JComponent bankTile(String caption, JLabel balance, JLabel profit) {
+        JPanel values = Theme.transparent(new GridLayout(0, 1, 0, 2));
+        values.add(balance);
+        values.add(profit);
+        RoundedPanel tile = new RoundedPanel(Theme.INPUT, Theme.BORDER, 14);
+        tile.setLayout(new BorderLayout(0, 4));
+        tile.setBorder(new EmptyBorder(10, 12, 10, 12));
+        tile.add(Theme.label(caption.toUpperCase(), Theme.SMALL_BOLD, Theme.TEXT_MUTED), BorderLayout.NORTH);
+        tile.add(values, BorderLayout.CENTER);
         return tile;
     }
 
@@ -1133,11 +1165,11 @@ public class CountPanel extends JPanel {
         }
         BetCheck check = BetCheck.of(play, indication.getRecommendedBet(), stake);
         betEffectLabel.setText(switch (check) {
-            case FOLLOWED -> play ? "✓ Segundo o método" : "✓ Segundo o método: não apostar";
-            case OVER -> "Fora do método: mais do que devias";
-            case UNDER -> "Fora do método: menos do que devias";
-            case SHOULD_WAIT -> "Fora do método: devias esperar";
-            case SKIPPED -> "Fora do método: devias apostar";
+            case FOLLOWED -> play ? "✓ Jogar bem" : "✓ Jogar bem: não apostar";
+            case OVER -> "Jogar mal: mais do que devias";
+            case UNDER -> "Jogar mal: menos do que devias";
+            case SHOULD_WAIT -> "Jogar mal: devias esperar";
+            case SKIPPED -> "Jogar mal: devias apostar";
         });
         betEffectLabel.setForeground(check == BetCheck.FOLLOWED ? Theme.POSITIVE : Theme.WARNING);
     }
@@ -1145,6 +1177,13 @@ public class CountPanel extends JPanel {
     public void updateComparison(SessionStats stats, BetComparison comparison) {
         BetComparison.Side method = comparison.getMethod();
         BetComparison.Side deviation = comparison.getDeviation();
+
+        double initial = stats.getInitialBankroll();
+        goodBankLabel.setText(formatMoney(initial + method.getProfit()));
+        setProfit(goodBankProfitLabel, method.getProfit());
+        badBankLabel.setText(formatMoney(initial + deviation.getProfit()));
+        setProfit(badBankProfitLabel, deviation.getProfit());
+        banksHintLabel.setText("Todas começam em " + formatMoney(initial) + ". Lucro total = bem + mal.");
 
         setProfit(methodProfitLabel, method.getProfit());
         methodCountsLabel.setText(sideCounts(method));
@@ -1158,7 +1197,7 @@ public class CountPanel extends JPanel {
         deviationSkippedLabel.setText("Não apostaste e devias: " + comparison.getCount(BetCheck.SKIPPED));
 
         double always = comparison.getAlwaysMethodProfit();
-        alwaysMethodLabel.setText(formatMoney(stats.getInitialBankroll() + always) + "  (" + signedMoney(always) + ")");
+        alwaysMethodLabel.setText(formatMoney(initial + always) + "  (" + signedMoney(always) + ")");
     }
 
     private static void setProfit(JLabel label, double profit) {
